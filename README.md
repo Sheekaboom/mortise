@@ -47,6 +47,18 @@ mortise score examples/rack_cradle/rack_1u_cradle.req.py --mutants examples/rack
 - **Writing requirements:** [docs/requirements-card.md](docs/requirements-card.md) is the compact card for AI agents.
 - **The worked example:** [examples/rack_cradle](examples/rack_cradle), a two-piece printed 1U rack mount with dovetails, a keystone jack and a rear bar.
 
+## How good are the example's requirements?
+
+`mortise score` ran the cradle's requirements against 24 broken copies of the design and 12 harmless ones (the set Tenon was scored with):
+
+| | |
+|---|---|
+| Broken copies rejected | **24 / 24** (fit 7/7, assembly 5/5, retention 3/3, service 2/2, manufacture 5/5, variants 2/2) |
+| Harmless copies wrongly rejected | **0 / 12** |
+| Score | **1.0** |
+
+Tenon's requirements caught 23 of the same 24, and its mesh-based judge missed a 0.02 mm knife edge that these exact checks find. Scoring takes about 14 minutes on 2 cores.
+
 ## Status
 
 Version 0.1, early. Not yet done:
