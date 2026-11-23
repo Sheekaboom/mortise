@@ -216,15 +216,61 @@ def _edge_points(edge, step: float) -> list[tuple[float, float, float]]:
 
 
 def _edge_supported(edge, face, adjacency, z: float) -> bool:
-    """Is there material below the edge? The neighbouring face across it goes down from here."""
+    """Is there material below the edge? The neighbouring face goes down from it, right here.
+
+    Steps 0.05 mm into the neighbouring face from points along the edge and looks at the height
+    there. (A big face, a wall or a panel's back, usually reaches the bed somewhere; what matters
+    is whether it goes down at this edge or up.)
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
     if BRep_Tool.Degenerated_s(TopoDS.Edge_s(edge)):
         return False
+    c = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    a, b = c.FirstParameter(), c.LastParameter()
     for other in adjacency.FindFromKey(edge):
         if other.IsSame(face):
             continue
-        b = geom._bnd(other)
-        _, _, zmin, _, _, _ = b.Get()
-        if zmin < z - 0.01:
+        of = TopoDS.Face_s(other)
+        surf = BRep_Tool.Surface_s(of)
+        down = 0
+        tried = 0
+        for k in (0.25, 0.5, 0.75):
+            pt = gp_Pnt()
+            tan = None
+            from OCP.gp import gp_Vec
+            tan = gp_Vec()
+            c.D1(a + (b - a) * k, pt, tan)
+            if tan.Magnitude() < 1e-12:
+                continue
+            proj = GeomAPI_ProjectPointOnSurf(pt, surf)
+            if proj.NbPoints() == 0:
+                continue
+            u, v = proj.LowerDistanceParameters()
+            props = BRepLProp_SLProps(BRepAdaptor_Surface(of), u, v, 1, 1e-6)
+            if not props.IsNormalDefined():
+                continue
+            n = props.Normal()
+            side = gp_Vec(n.X(), n.Y(), n.Z()).Crossed(tan)
+            if side.Magnitude() < 1e-12:
+                continue
+            side.Normalize()
+            for sgn in (1, -1):
+                q = gp_Pnt(pt.X() + sgn * 0.05 * side.X(), pt.Y() + sgn * 0.05 * side.Y(), pt.Z() + sgn * 0.05 * side.Z())
+                pq = GeomAPI_ProjectPointOnSurf(q, surf)
+                if pq.NbPoints() == 0:
+                    continue
+                uq, vq = pq.LowerDistanceParameters()
+                from OCP.BRepClass import BRepClass_FaceClassifier
+                from OCP.gp import gp_Pnt2d
+                from OCP.TopAbs import TopAbs_IN
+                if BRepClass_FaceClassifier(of, gp_Pnt2d(uq, vq), 1e-7).State() != TopAbs_IN:
+                    continue
+                tried += 1
+                if pq.NearestPoint().Z() < pt.Z() - 1e-4:
+                    down += 1
+                break
+        if tried and down * 2 >= tried:
             return True
     return False
 
