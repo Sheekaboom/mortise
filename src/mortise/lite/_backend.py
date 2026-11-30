@@ -81,8 +81,28 @@ def bbox(h: Handle) -> tuple[float, float, float, float, float, float]:
 
 
 def components(h: Handle) -> list[Handle]:
-    """The separate solids in `h`."""
-    return list(h.decompose())
+    """The separate solids in `h`. manifold returns an internal void (a cavity) as its own piece with
+    negative volume; each void is put back into the smallest solid that contains it, so a box with a
+    sealed cavity is one solid, as in OpenCascade."""
+    parts = list(h.decompose())
+    if len(parts) <= 1:
+        return parts
+    solids = [p for p in parts if p.volume() > 0]
+    voids = [p for p in parts if p.volume() <= 0]
+    if not voids:
+        return solids
+    holes: list[list[Handle]] = [[] for _ in solids]
+
+    def inside(inner, outer):
+        a, b = inner.bounding_box(), outer.bounding_box()
+        return all(b[i] <= a[i] for i in range(3)) and all(a[i] <= b[i] for i in range(3, 6))
+
+    for v in voids:
+        hosts = [i for i, s in enumerate(solids) if inside(v, s)]
+        if hosts:
+            i = min(hosts, key=lambda k: solids[k].volume())
+            holes[i].append(v)
+    return [_m.Manifold.compose([s, *hs]) if hs else s for s, hs in zip(solids, holes)]
 
 
 def centroid(h: Handle) -> tuple[float, float, float]:
@@ -118,6 +138,19 @@ def mesh(h: Handle) -> tuple[list, list, list, list]:
         for i in range(lo, hi):
             runs[i] = r
     return v, t, [int(x) for x in f], runs
+
+
+def revolve(polygons: Sequence[Sequence[Sequence[float]]], segments: int, degrees: float) -> Handle:
+    """Revolve 2D polygons (x = radius >= 0, y = height; holes allowed, even-odd fill) about the Y
+    axis, which becomes Z. The sweep starts at +X and turns right-handed about +Z by `degrees`."""
+    polys = [_np.asarray(p, dtype=_np.float64).reshape(-1, 2) for p in polygons]
+    cs = _m.CrossSection(polys, _m.FillRule.EvenOdd)
+    return _check(_m.Manifold.revolve(cs, int(segments), float(degrees)), "revolve")
+
+
+def hull(points: Sequence[Sequence[float]]) -> Handle:
+    """The convex hull of 3D points."""
+    return _check(_m.Manifold.hull_points(_np.asarray(points, dtype=_np.float64).reshape(-1, 3)), "hull")
 
 
 def triangulate(polygons: Sequence[Sequence[Sequence[float]]]) -> list[tuple[int, int, int]]:

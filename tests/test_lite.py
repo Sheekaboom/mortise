@@ -26,7 +26,7 @@ def test_unsupported_method_names_call_and_line():
     wp = lite.Workplane().box(10, 10, 10)
     with pytest.raises(LiteUnsupported) as e:
         wp.edges("|Z").fillet(1)  # MARK-fillet
-    assert e.value.call == "edges"
+    assert e.value.call == "fillet"
     assert e.value.line == _line_of("MARK-fillet")
     assert "needs the full OpenCascade kernel" in str(e.value)
     assert "Build with Full" in str(e.value)
@@ -107,3 +107,25 @@ def test_workplane_with_several_solids_needs_faces():
 
 def test_val_of_empty_stack_is_plane_origin():
     assert lite.Workplane("XY", origin=(1, 2, 3)).val() == lite.Vector(1, 2, 3)
+
+
+def test_workplane_on_curved_face_is_unsupported():
+    with pytest.raises(LiteUnsupported, match="curved face"):
+        lite.Workplane().cylinder(10, 3).faces("%CYLINDER").workplane()
+
+
+def test_selector_objects_are_unsupported_but_strings_work():
+    wp = lite.Workplane().box(1, 1, 1)
+    assert wp.faces(">Z").size() == 1
+    with pytest.raises(LiteUnsupported, match="Selector object"):
+        wp.faces(object())
+
+
+def test_bad_selector_string_is_a_value_error():
+    with pytest.raises(ValueError):
+        lite.Workplane().box(1, 1, 1).faces(">Q")
+
+
+def test_revolve_profile_crossing_axis_is_an_error():
+    with pytest.raises(ValueError, match="crosses the axis"):
+        lite.Workplane().rect(4, 4).revolve()
