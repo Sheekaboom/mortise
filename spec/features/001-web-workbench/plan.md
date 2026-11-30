@@ -17,7 +17,8 @@ src/mortise/lite/        the Lite kernel (pure Python): workplane.py, sketch.py,
 src/mortise/lite_checks/ mesh versions of the checks (LK-050, Q4)
 src/mortise/serve.py     `mortise serve` (Native backend + the same site + /assistant/v1/messages
                          with the person's key from the environment or config)
-netlify.toml             static site build and headers (wasm MIME, CSP limiting requests to the origin)
+.github/workflows/ci.yml builds the site, tests it, and deploys it to GitHub Pages from main (Q9);
+                         no response headers there, so the CSP is a <meta> tag in the page (WB-095)
 tests/parity/            LK-040 cases: one script per case, run natively with cadquery and with lite
 scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins wheels and hashes
 ```

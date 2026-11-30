@@ -7,7 +7,7 @@
 
 ## Context
 
-The workbench's building, checking and export run entirely in the browser (ADR-0001). The AI assistant can't: calling a model needs credentials. The maintainer's rule: **no one besides a key's owner and Anthropic may ever see the key.** That rules out the website, its host (Netlify), the maintainer, and the page's own scripts.
+The workbench's building, checking and export run entirely in the browser (ADR-0001). The AI assistant can't: calling a model needs credentials. The maintainer's rule: **no one besides a key's owner and Anthropic may ever see the key.** That rules out the website, its host (Netlify when this was written; GitHub Pages since, Q9), the maintainer, and the page's own scripts.
 
 ## Options considered
 
@@ -23,7 +23,7 @@ Option 4. The assistant exists only on a page served by the person's own `mortis
 
 ## Consequences
 
-- No key ever touches the website, Netlify, the maintainer or the page.
+- No key ever touches the website, its host, the maintainer or the page.
 - The public site becomes purely static again (WB-095), with nothing to operate or pay for.
 - People who want the assistant install mortise. They can reach their own `mortise serve` from their phone over a private network, behind a pairing code (WB-086).
 - People on phones without their own computer get Lite and Full, but no assistant. Outside agents (Claude Code, the Claude apps) can still edit the files and run `mortise test`.

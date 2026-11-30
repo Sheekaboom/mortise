@@ -12,7 +12,7 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 - [x] T06 **Operation overlays:** recording (LK-030) and drawing (WB-035) — *proves:* overlay tests ported from Tenon TOOL-046; depends on T05.
 - [ ] T07 **Requirements in Lite:** mesh fit and motion checks (LK-050, Q4), the runner choosing the backend, Requirements panel with **preview** labels (WB-060..WB-063) — *proves:* the cradle's R1–R13 in Lite agree with native on pass/fail, or are unverified; depends on T05.
 - [ ] T08 **Lite printing checks** (port of Tenon's mesh judge) — *proves:* the cradle's R8 and mutants' print defects in Lite; depends on T07.
-- [ ] T09 **Static site:** service worker caching, offline, no third-party requests (WB-095, WB-096), Netlify deploy at tenoncad.com and a deploy preview per PR (Q9) — *proves:* network test; depends on T05.
+- [ ] T09 **Static site:** service worker caching, offline, no third-party requests (WB-095, WB-096), CSP as a `<meta>` tag (WB-095), GitHub Pages at tenoncad.com (Q9; the CI deploy job came first, with the hosting change) — *proves:* network test; depends on T05.
 
 ## W2: Full tier and export
 

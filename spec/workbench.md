@@ -135,7 +135,7 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 ## 10. Hosting
 
-**WB-095** The site is hosted on **Netlify** at **tenoncad.com** (Q9), with a deploy preview per pull request. It MUST be static files only, with no server functions, so it can be hosted anywhere and opened offline once cached. `mortise serve` MUST serve the same files plus the Native backend and the assistant endpoint (WB-084).
+**WB-095** The site is hosted on **GitHub Pages** at **tenoncad.com** (Q9). CI deploys the site it built and tested, from `main`, only after every CI job passes; pull requests are checked by CI's browser tests instead of a preview site. It MUST be static files only, with no server functions, so it can be hosted anywhere and opened offline once cached. GitHub Pages can't set response headers, so anything the site needs from headers MUST come from the page itself (the Content-Security-Policy of WB-096 as a `<meta>` tag) or its service worker (cross-origin isolation, if Full needs it). `mortise serve` MUST serve the same files plus the Native backend and the assistant endpoint (WB-084).
 
 **WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (only `mortise serve` calls it, WB-084). Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
 
