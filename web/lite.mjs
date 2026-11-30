@@ -34,14 +34,16 @@ export async function startLite({pyodideURL, stdlibURL, manifoldURL, mortiseZip,
     pyodide,
     /**
      * Build a workspace's design (WB-010 `build`).
-     * @param {{files: Object<string,string>, main: string, entry?: string, params?: object}} req
+     * @param {{files: Object<string,string>, main: string, entry?: string|null, params?: object}} req
      * @returns {{tier: 'lite', exact: false, members: Array, diagnostics: Array, ms: number}}
      */
-    build({files, main, entry = 'build', params = {}}) {
+    build({files, main, entry, params = {}}) {
       const pyFiles = pyodide.toPy(files);
-      const pyParams = pyodide.toPy(params);
+      const pyParams = pyodide.toPy(params || {});
       try {
-        const r = runner.build(pyFiles, main, entry, pyParams);
+        // no entry: the runner finds it (`build`, else the function the requirements name, ...);
+        // `undefined` reaches Python as None (JavaScript's null would arrive as JsNull)
+        const r = runner.build(pyFiles, main, entry == null ? undefined : entry, pyParams);
         try {
           return r.toJs({dict_converter: Object.fromEntries});
         } finally {

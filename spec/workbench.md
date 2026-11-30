@@ -56,7 +56,7 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 ## 4. Parameters and variants
 
-**WB-030** The Info pane MUST show a parameter panel for the main file's `build(**params)`: one control per keyword parameter with a default (number field for `int` and `float`, checkbox for `bool`, dropdown for a `str` default whose allowed values the function's annotation or a `PARAMS` dict lists, text otherwise). Changing a value MUST rebuild.
+**WB-030** The Info pane MUST show a parameter panel for the main file's entry function: `build` if the file defines it; else the function a requirements file's `subject(...)` names; else the last top-level public function whose parameters (at least one) all have defaults; else the last public function with no parameters. It shows one control per keyword parameter with a literal default (number field for `int` and `float`, checkbox for `bool`, dropdown for a `str` default whose allowed values the function's annotation or a `PARAMS` dict lists, text otherwise). Changing a value MUST rebuild.
 
 **WB-031** When a requirements file's `subject(..., variants=[...])` lists variants, the panel MUST offer them as presets, so the 3D view can show exactly the variant a requirement failed on (fixes Tenon's open item "the 3D view shows `main`, not the chosen variant").
 

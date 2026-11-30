@@ -8,7 +8,8 @@ Steps:
    the native backend) into py/mortise-lite.zip.
 3. Trim Pyodide's standard library to the files the Lite tier uses (scripts/lite_stdlib.mjs runs the
    engine through startup, the import allow-list and good and failing builds, and lists them).
-4. Copy Pyodide's core, manifold-3d, the worker and pages, and the example designs.
+4. Copy Pyodide's core, manifold-3d, the workbench page, the worker, and the example designs
+   (with examples/index.json for the Examples menu).
 5. Check: the trimmed engine builds the example under Node, with the same members as natively.
 6. Report each file's brotli-compressed size; fail if the Lite tier's first visit is over 6 MB
    (WB-091). The report is written to _site/size-report.json.
@@ -31,8 +32,14 @@ BUDGET = 6 * 1024 * 1024          # WB-091: Lite's first visit, compressed
 
 PYODIDE_FILES = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json"]
 MANIFOLD_FILES = ["manifold.js", "manifold.wasm"]
-PAGES = ["lite.mjs", "lite.worker.js", "lite-test.html"]
+PAGES = ["index.html", "lite.mjs", "lite.worker.js", "lite-test.html"]
 EXAMPLE = "examples/rack_cradle/rack_1u_cradle.py"
+# the workbench's Examples menu, in order (the first opens on a first visit): name, main file, files
+EXAMPLES = [
+    {"name": "bracket.py", "main": "bracket.py", "files": ["examples/bracket/bracket.py"]},
+    {"name": "rack_1u_cradle (with requirements)", "main": "rack_1u_cradle.py",
+     "files": ["examples/rack_cradle/rack_1u_cradle.py", "examples/rack_cradle/rack_1u_cradle.req.py"]},
+]
 
 
 def run(cmd: list[str], **kw) -> str:
@@ -99,8 +106,13 @@ def main(argv=None) -> int:
         shutil.copy2(nm / "manifold-3d" / f, out / "manifold" / f)
     for f in PAGES:
         shutil.copy2(WEB / f, out / f)
-    (out / EXAMPLE).parent.mkdir(parents=True)
-    shutil.copy2(ROOT / EXAMPLE, out / EXAMPLE)
+    (out / "examples").mkdir()
+    index = []
+    for ex in EXAMPLES:
+        for f in ex["files"]:
+            shutil.copy2(ROOT / f, out / "examples" / Path(f).name)
+        index.append({"name": ex["name"], "main": ex["main"], "files": [Path(f).name for f in ex["files"]]})
+    (out / "examples" / "index.json").write_text(json.dumps(index, indent=1))
 
     # check the trimmed engine: same members as the native Lite kernel
     check = json.loads(run(["node", str(ROOT / "tests" / "web" / "lite_node.mjs"), str(WEB), str(zip_path),

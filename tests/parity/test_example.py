@@ -30,3 +30,29 @@ def test_mutants_agree_or_are_unsupported():
     print("\n" + example.markdown(results))
     differ = [r for r in results if r["status"] == "differs"]
     assert not differ, "\n".join(f"{r['id']}: " + "; ".join(r["details"]) for r in differ)
+
+
+def test_starter_bracket_agrees():
+    """The workbench's starter example (examples/bracket) builds the same in Lite, for a few settings."""
+    import types
+    from pathlib import Path
+
+    import cadquery as cq
+
+    from mortise import lite
+
+    from ._compare import differences, members
+    src = (Path(__file__).resolve().parents[2] / "examples" / "bracket" / "bracket.py").read_text()
+
+    def run(use_lite, **kw):
+        mod = types.ModuleType("bracket")
+        if use_lite:
+            with lite.activate():
+                exec(compile(src, "bracket.py", "exec"), mod.__dict__)
+                return mod.build(**kw)
+        exec(compile(src, "bracket.py", "exec"), mod.__dict__)
+        return mod.build(**kw)
+
+    for kw in ({}, {"rib": False}, {"width": 60.0, "hole": 5.5}):
+        problems = differences(members(run(False, **kw), cq), members(run(True, **kw), lite), f"bracket{kw}")
+        assert not problems, "\n".join(problems)

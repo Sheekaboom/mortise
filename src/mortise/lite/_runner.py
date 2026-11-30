@@ -14,6 +14,7 @@ file and line in the workspace (when known), and for lite-unsupported the call (
 """
 from __future__ import annotations
 
+import ast
 import shutil
 import sys
 import tempfile
@@ -101,6 +102,21 @@ def _mesh_member(name: str, shape: Shape) -> dict:
             "bbox": [bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax], "face_count": len(topo.faces)}
 
 
+def _files_used(root: Path, main: str) -> list[str]:
+    """The workspace files this build ran: the main file and every workspace module it imported."""
+    used = {main}
+    base = root.resolve()
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None)
+        if not f:
+            continue
+        try:
+            used.add(Path(f).resolve().relative_to(base).as_posix())
+        except ValueError:
+            continue
+    return sorted(used)
+
+
 def _diagnostic(exc: BaseException, root: Path) -> dict:
     d: dict = {"kind": "error", "type": type(exc).__name__, "message": str(exc) or type(exc).__name__}
     if isinstance(exc, LiteUnsupported):
@@ -125,12 +141,125 @@ def _diagnostic(exc: BaseException, root: Path) -> dict:
     return d
 
 
-def build(files: dict[str, str], main: str, entry: str = "build", params: dict | None = None) -> dict:
+_SAFE_BUILTINS = {"range": range, "dict": dict, "list": list, "tuple": tuple, "str": str, "int": int,
+                  "float": float, "bool": bool, "zip": zip, "enumerate": enumerate, "True": True,
+                  "False": False, "None": None}
+
+
+def _literal(node):
+    try:
+        return True, ast.literal_eval(node)
+    except (ValueError, SyntaxError, TypeError):
+        return False, None
+
+
+def _requirement_subjects(files: dict[str, str], main: str):
+    """(entry name, variants) from each *.req.py's `subject(design.fn, variants=[...])` naming `main`."""
+    module = Path(main).with_suffix("").name
+    for path, text in files.items():
+        if not path.endswith(".req.py"):
+            continue
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        aliases = {module}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == module:
+                        aliases.add(a.asname or a.name)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "subject" and node.args):
+                continue
+            fn = node.args[0]
+            if not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in aliases):
+                continue
+            variants = []
+            for kw in node.keywords:
+                if kw.arg == "variants":
+                    try:   # a literal, or a comprehension over literals; no names, no calls but builtins
+                        value = eval(compile(ast.Expression(kw.value), path, "eval"), {"__builtins__": _SAFE_BUILTINS})
+                        variants = [dict(v) for v in value if isinstance(v, dict)]
+                    except Exception:  # noqa: BLE001 - not evaluable without running the file
+                        variants = []
+            yield path, fn.attr, variants
+
+
+def describe(files: dict[str, str], main: str) -> dict:
+    """What the page needs before building, read from the source without running it (WB-030, WB-031):
+
+    - entry: `build` if the main file defines it; else the function a requirements file's subject()
+      names; else the last top-level public function whose parameters (at least one) all have
+      defaults; else the last public function with no parameters;
+    - params: the entry's keyword parameters with literal defaults (name, default, type);
+    - variants: the variant presets the requirements files test, each with a label;
+    - requirements: the requirements files that test this design.
+    """
+    files = dict(files)
+    out: dict = {"entry": None, "params": [], "variants": [], "requirements": []}
+    try:
+        tree = ast.parse(files.get(main, ""))
+    except SyntaxError:
+        return out
+    fns = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    subjects = list(_requirement_subjects(files, main))
+    out["requirements"] = sorted({p for p, _, _ in subjects})
+
+    def callable_bare(fn):        # public, no *args/**kwargs, every parameter has a default
+        a = fn.args
+        return (not fn.name.startswith("_") and not a.vararg and not a.kwarg and not a.posonlyargs
+                and len(a.defaults) == len(a.args) and all(d is not None for d in a.kw_defaults))
+
+    def n_params(fn):
+        return len(fn.args.args) + len(fn.args.kwonlyargs)
+
+    entry = "build" if "build" in fns else next((name for _, name, _ in subjects if name in fns), None)
+    if entry is None:     # the last function with parameters, all defaulted; else the last one with none
+        bare = [n for n, f in fns.items() if callable_bare(f)]
+        with_params = [n for n in bare if n_params(fns[n])]
+        entry = (with_params or bare or [None])[-1]
+    out["entry"] = entry
+    if entry is None:
+        return out
+    fn = fns[entry]
+    pairs = list(zip(fn.args.args[len(fn.args.args) - len(fn.args.defaults):], fn.args.defaults))
+    pairs += [(a, d) for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults) if d is not None]
+    for arg, default in pairs:
+        ok, value = _literal(default)
+        if not ok:
+            continue
+        kind = ("bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float))
+                else "text" if isinstance(value, str) else "none" if value is None else "other")
+        out["params"].append({"name": arg.arg, "default": value, "type": kind,
+                              "int": isinstance(value, int) and not isinstance(value, bool)})
+    names = {p["name"] for p in out["params"]}
+    for _, name, variants in subjects:
+        if name != entry:
+            continue
+        for v in variants:
+            label = ", ".join(f"{k}={v[k]!r}" for k in v)
+            out["variants"].append({"label": label, "params": {k: x for k, x in v.items() if k in names}})
+    # options for a text parameter: the values the variants use
+    for p in out["params"]:
+        if p["type"] == "text":
+            opts = [v["params"][p["name"]] for v in out["variants"] if isinstance(v["params"].get(p["name"]), str)]
+            if opts:
+                p["options"] = list(dict.fromkeys([p["default"], *opts]))
+    return out
+
+
+def build(files: dict[str, str], main: str, entry: str | None = "build", params: dict | None = None) -> dict:
     t0 = time.perf_counter()
-    out: dict = {"tier": "lite", "exact": False, "members": [], "diagnostics": []}
+    files = dict(files)
+    info = describe(files, main)
+    if entry is None:
+        entry = info["entry"] or "build"
+    out: dict = {"tier": "lite", "exact": False, "members": [], "diagnostics": [], "entry": entry, "files_used": [main],
+                 "params": info["params"], "variants": info["variants"], "requirements": info["requirements"]}
     root = _ROOT
     try:
-        root = _write_workspace(dict(files))
+        root = _write_workspace(files)
         _forget_workspace_modules(root)
         sys.path.insert(0, str(root))
         with activate():
@@ -146,6 +275,7 @@ def build(files: dict[str, str], main: str, entry: str = "build", params: dict |
             result = fn(**dict(params or {}))
             for member_name, shape in _members(result):
                 out["members"].append(_mesh_member(member_name, shape))
+            out["files_used"] = _files_used(root, main)
     except BaseException as e:  # noqa: BLE001 - every failure becomes a diagnostic
         if isinstance(e, (KeyboardInterrupt, SystemExit)):
             raise

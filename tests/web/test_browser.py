@@ -3,56 +3,17 @@
 Serves the built site (python scripts/build_site.py), opens lite-test.html in headless Chromium, and
 checks that the worker builds the rack cradle with the same members as the native Lite kernel, that
 mesh buffers arrive as typed arrays, and that the page fetches nothing from another origin.
-Skipped when the site hasn't been built or no browser is available.
+Skipped when the site hasn't been built or no browser is available (fixtures in conftest.py).
 """
 from __future__ import annotations
 
-import functools
-import http.server
 import json
 import os
-import threading
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SITE = ROOT / "_site"
-playwright = pytest.importorskip("playwright.sync_api")
-
-pytestmark = pytest.mark.skipif(not (SITE / "lite-test.html").exists(),
-                                reason="site not built: python scripts/build_site.py")
-
-
-class _Handler(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
-                      ".mjs": "text/javascript", ".js": "text/javascript", ".wasm": "application/wasm"}
-
-    def log_message(self, *args):
-        pass
-
-
-@pytest.fixture(scope="module")
-def site_url():
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Handler, directory=str(SITE)))
-    t = threading.Thread(target=server.serve_forever, daemon=True)
-    t.start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/"
-    server.shutdown()
-
-
-@pytest.fixture(scope="module")
-def browser():
-    with playwright.sync_playwright() as p:
-        try:
-            b = p.chromium.launch()
-        except Exception:  # noqa: BLE001 - fall back to an installed Chrome
-            try:
-                b = p.chromium.launch(channel="chrome")
-            except Exception as e:  # noqa: BLE001
-                pytest.skip(f"no browser: {e}")
-        yield b
-        b.close()
 
 
 def _native(keystone: str) -> dict:
