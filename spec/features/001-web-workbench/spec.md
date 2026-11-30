@@ -2,7 +2,7 @@
 
 - **Goal:** develop a CadQuery design and its requirements in a browser on a phone or a computer, seeing the model update in about a second, with exact checks and export one click away.
 - **Milestone:** W1 (Lite + UI), W2 (Full + export), W3 (Native + assistant over the server).
-- **Requirements implemented:** WB-001..WB-096, LK-001..LK-061 ([workbench.md](../../workbench.md), [lite-kernel.md](../../lite-kernel.md)).
+- **Requirements implemented:** WB-001..WB-097, LK-001..LK-061 ([workbench.md](../../workbench.md), [lite-kernel.md](../../lite-kernel.md)).
 
 ## User stories
 

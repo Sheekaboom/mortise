@@ -16,6 +16,6 @@ Each entry: the question, why it matters, options, and the spec text it blocks. 
 
 **Q7 Which Full wheel.** *Answered 2026-11-29: the full upstream OCP.wasm build (`cadquery-ocp-novtk-OCP.wasm`, 23.7 MB for 7.9.3.1), pinned by version and hash.* It binds all of OCP, so every module mortise imports is there; the smaller CadQuery-only fork is not used.
 
-**Q8 How people sign in to the relay** (WB-087). Options: GitHub OAuth (the people who'd use it have GitHub accounts; the allow-list is GitHub user names); email magic links (no third-party account, needs an email sender); the host's built-in identity (e.g. Netlify Identity or Cloudflare Access: least code, ties the relay to that host). Proposal: GitHub OAuth. Blocks feature 001 T16.
+**Q8 How people sign in to the relay** (WB-087). *Answered 2026-11-30: GitHub OAuth; the allow-list is GitHub user names.*
 
-**Q9 Where the site and relay are hosted.** Tenon's site is on Netlify. Options: Netlify (static site + Functions, streaming responses supported); Cloudflare Pages + Workers (streaming, free tier, Access for sign-in). Either keeps one origin. Proposal: Netlify, to match Tenon, unless streaming limits get in the way. Blocks T09 and T16.
+**Q9 Where the site and relay are hosted.** *Answered 2026-11-30: Netlify, at tenoncad.com (the domain moves from Tenon, which is being frozen); the relay is a Netlify Function on the same origin.*

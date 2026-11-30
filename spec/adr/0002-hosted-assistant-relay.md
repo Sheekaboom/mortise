@@ -21,12 +21,12 @@ On a desktop with mortise installed, `mortise serve` can hold the person's own k
 
 ## Decision
 
-Option 4 for the static site, and `mortise serve` with the person's own key on the desktop. Both implement the same endpoint on the page's origin (`/assistant/v1/messages`), so the page's code doesn't change between them. The relay is optional infrastructure: everything except the assistant works without it.
+Option 4 for the static site (a Netlify Function at tenoncad.com, GitHub sign-in), and `mortise serve` with the person's own key on the desktop. Both implement the same endpoint on the page's origin (`/assistant/v1/messages`), so the page's code doesn't change between them. The relay is optional infrastructure: everything except the assistant works without it.
 
 ## Consequences
 
 - People can use the assistant on a phone, after signing in, without a key anywhere near the browser.
 - Someone runs and pays for the relay. The allow-list, per-person limits, a monthly cap and an off switch (WB-087) bound the cost and keep strangers out.
 - The site is no longer purely static files: one function is added. It stays small (forwarding only; tools run in the page) and has its own tests (acceptance criterion 10).
-- Sign-in method (Q8) and host (Q9) are still to decide.
+- Sign-in is GitHub OAuth (Q8) and the host is Netlify at tenoncad.com (Q9), so the relay is a Netlify Function. The OAuth client secret is a second secret to keep in the host's store.
 - Revisit if the provider offers sign-in for third-party apps (option 5): then each person would use their own account, and the relay could go.

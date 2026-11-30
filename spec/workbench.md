@@ -111,8 +111,9 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 **WB-087** **The assistant relay** ([ADR-0002](adr/0002-hosted-assistant-relay.md)):
 - **Same origin.** It MUST be served from the site's own origin (a serverless function on the same host), so the page talks only to its own origin (WB-096) and its session cookie is first-party.
 - **Key.** The provider key MUST be held only in the host's secret store, never in the site's files, the repository or the function's logs.
-- **Sign-in.** Every request MUST carry a session from a sign-in (Q8). The session MUST be an `HttpOnly`, `Secure`, `SameSite=Strict` cookie that page scripts can't read, and MUST expire within 24 hours. Requests without a valid session get 401 and the pane shows **Sign in**.
-- **Who may use it.** Only people on an allow-list the maintainer keeps (in the host's config, not the repository) MAY use it. Others get 403 and a plain message.
+- **Sign-in with GitHub** (Q8). The relay MUST sign people in with a GitHub OAuth app, asking for no scopes beyond reading the public profile (the user name). The flow: the pane's **Sign in with GitHub** navigates the page to `/assistant/auth/login`, which redirects to GitHub with a random `state` held in a short-lived (10 minute) `HttpOnly`, `Secure`, `SameSite=Lax` cookie; GitHub returns to `/assistant/auth/callback`, which checks `state`, exchanges the code server-side (the OAuth client secret is in the host's secret store, like the API key), reads the user name, discards the GitHub token, and sets the session. **Sign out** MUST end the session.
+- **Session.** The session MUST be a signed `HttpOnly`, `Secure`, `SameSite=Strict` cookie that page scripts can't read, naming the GitHub user and expiring within 24 hours. Requests without a valid session get 401 and the pane shows **Sign in with GitHub**.
+- **Who may use it.** Only GitHub user names on an allow-list the maintainer keeps (an environment variable in the host's config, not the repository) MAY use it. Others get 403 and a plain message.
 - **Spend limits.** It MUST enforce per-person limits (requests per minute, tokens per day) and a monthly total for the whole relay, set in config. Over a limit, it MUST refuse with 429 and say which limit and when it resets. The maintainer MUST be able to turn the relay off with one setting.
 - **Forwarding only.** It MUST only forward to the provider's Messages endpoint. It MUST take the model from an allow-list in config (requests naming another get 400), cap `max_tokens`, drop any credential or provider header the page sends, and add its own. It MUST NOT fetch URLs or run tools; tools run in the page (WB-082).
 - **Privacy.** It MUST NOT store prompts, workspaces or replies. It MAY log, per request: who, when, model, token counts, status. Nothing else.
@@ -139,6 +140,9 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 ## 10. Hosting
 
-**WB-095** The site MUST be static files, so it can be hosted anywhere and opened offline once cached; the only server code is the optional assistant relay (WB-087), and everything except the assistant MUST work without it. `mortise serve` MUST serve the same files plus the Native backend.
+**WB-095** The site is hosted on **Netlify** at **tenoncad.com** (Q9), with a deploy preview per pull request; the relay (WB-087) is a Netlify Function on the same origin. The site MUST be static files, so it can be hosted anywhere and opened offline once cached; the only server code is the optional assistant relay (WB-087), and everything except the assistant MUST work without it. `mortise serve` MUST serve the same files plus the Native backend.
 
 **WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server or the relay calls it). Sign-in MAY redirect the whole page to the sign-in provider and back (Q8); that is navigation, not a request from the page. Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
+
+
+**WB-097** **Tenon links.** tenoncad.com served Tenon until Tenon was frozen. A URL whose fragment is a Tenon share link (`#src=` or `#ws=` holding `.tenon` files) MUST open a notice that Tenon is frozen, with a link to the same design on Tenon's Netlify address, instead of loading it as a mortise workspace.

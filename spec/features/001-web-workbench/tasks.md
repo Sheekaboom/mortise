@@ -12,7 +12,7 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 - [ ] T06 **Operation overlays:** recording (LK-030) and drawing (WB-035) — *proves:* overlay tests ported from Tenon TOOL-046; depends on T05.
 - [ ] T07 **Requirements in Lite:** mesh fit and motion checks (LK-050, Q4), the runner choosing the backend, Requirements panel with **preview** labels (WB-060..WB-063) — *proves:* the cradle's R1–R13 in Lite agree with native on pass/fail, or are unverified; depends on T05.
 - [ ] T08 **Lite printing checks** (port of Tenon's mesh judge) — *proves:* the cradle's R8 and mutants' print defects in Lite; depends on T07.
-- [ ] T09 **Static site:** service worker caching, offline, no third-party requests (WB-095, WB-096), deploy preview per PR — *proves:* network test; depends on T05.
+- [ ] T09 **Static site:** service worker caching, offline, no third-party requests (WB-095, WB-096), Netlify deploy at tenoncad.com and a deploy preview per PR (Q9) — *proves:* network test; depends on T05.
 
 ## W2: Full tier and export
 
@@ -25,4 +25,4 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 - [ ] T13 **`mortise serve`:** the Native backend over the same protocol, file watching, lock files read-only, tests after each build (WB-061) — *proves:* the page against a local server passes the same e2e tests; can start after T05.
 - [ ] T14 **Assistant pane:** the `/assistant/v1/messages` endpoint in `mortise serve` with the person's key (WB-084, WB-086), Anthropic provider, context (WB-081), tools (WB-082), diffs (WB-083), the Lite supported-calls card — *proves:* acceptance criterion 8 as a recorded eval; a test that the page never sends or receives a key; depends on T07 (tests as a tool) and T13.
 - [ ] T15 **Budgets in CI:** WB-090's timings, reported as Tenon TOOL-045c — *proves:* the report on each PR; depends on T10.
-- [ ] T16 **Assistant relay** ([ADR-0002](../../adr/0002-hosted-assistant-relay.md)): the same endpoint as a same-origin serverless function, sign-in (Q8), allow-list, limits and off switch, forwarding rules, privacy-safe logging (WB-087), deployed with the site (Q9) — *proves:* acceptance criterion 10; the T14 assistant eval run through the relay; depends on T09 and T14.
+- [ ] T16 **Assistant relay** ([ADR-0002](../../adr/0002-hosted-assistant-relay.md)): the same endpoint as a same-origin serverless function, GitHub OAuth sign-in and sign-out (Q8), allow-list, limits and off switch, forwarding rules, privacy-safe logging (WB-087), as a Netlify Function deployed with the site at tenoncad.com (Q9) — *proves:* acceptance criterion 10; the T14 assistant eval run through the relay; depends on T09 and T14.

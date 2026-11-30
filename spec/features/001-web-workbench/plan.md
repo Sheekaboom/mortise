@@ -17,8 +17,9 @@ src/mortise/lite/        the Lite kernel (pure Python): workplane.py, sketch.py,
 src/mortise/lite_checks/ mesh versions of the checks (LK-050, Q4)
 src/mortise/serve.py     `mortise serve` (Native backend + the same site + /assistant/v1/messages
                          with the person's key from the environment or config)
-relay/                   the hosted assistant relay: one serverless function on the site's
-                         origin (sign-in, allow-list, limits, forwarding; WB-087, ADR-0002)
+netlify/functions/       the hosted assistant relay: one Netlify Function on tenoncad.com
+                         (GitHub sign-in, allow-list, limits, forwarding; WB-087, ADR-0002)
+netlify.toml             site build, headers (wasm MIME, CSP limiting requests to the origin), redirects
 tests/parity/            LK-040 cases: one script per case, run natively with cadquery and with lite
 scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins wheels and hashes
 ```
@@ -45,6 +46,7 @@ scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins w
 | Full's upstream wheel is large (23.7 MB, ~12 s first load in Chrome) | Load only on request, in the background, cached (WB-003); budget in WB-090 |
 | Lite's checks look authoritative | **preview** labels and no plain passes (WB-062, WB-063); approval never from the page (WB-064) |
 | API keys leak | Keys never reach the browser: only `mortise serve` or the relay holds them and calls the provider (WB-084); the page talks only to its own origin (WB-096) |
+| tenoncad.com moves from Tenon, so old Tenon share links (`#src=`) open the mortise page | The page recognises a Tenon share link and says Tenon is frozen, with a link to Tenon's Netlify address (WB-097) |
 | The relay's key is used by strangers or runs up a bill | Sign-in, allow-list, per-person and monthly limits, off switch, model allow-list and `max_tokens` cap (WB-087) |
 | The maintenance cost Tenon's pivot meant to avoid comes back | Lite grows only with parity cases and a real need (LK-002); ADR-0001's revisit conditions |
 
