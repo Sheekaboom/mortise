@@ -57,7 +57,7 @@
     worker.postMessage({...msg, id});
   });
 
-  const designText = fetch('examples/rack_cradle/rack_1u_cradle.py').then((r) => r.text());
+  const designText = fetch("examples/rack_1u_cradle.py").then((r) => r.text());
 
   async function build() {
     const keystone = document.getElementById('variant').value;

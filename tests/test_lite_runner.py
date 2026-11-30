@@ -49,6 +49,8 @@ def test_imports_resolve_against_the_workspace_and_are_reloaded():
     r1 = _runner.build({"main.py": main, "sizes.py": "W = 2\n"}, "main.py")
     r2 = _runner.build({"main.py": main, "sizes.py": "W = 5\n"}, "main.py")
     assert r1["members"][0]["volume"] == pytest.approx(2)
+    assert r1["files_used"] == ["main.py", "sizes.py"]
+    assert _runner.build({"main.py": main, "sizes.py": "W = 1\n", "other.py": ""}, "main.py")["files_used"] == ["main.py", "sizes.py"]
     assert r2["members"][0]["volume"] == pytest.approx(5)
 
 
@@ -70,3 +72,32 @@ def test_missing_stdlib_module_message():
     with pytest.raises(ModuleNotFoundError, match="isn't in the Lite tier's Python"):
         finder.find_spec("xml.dom")
     assert finder.find_spec("numpy") is None            # not stdlib: the normal error
+
+
+def test_describe_finds_entry_params_and_variants():
+    req = ('import rack_1u_cradle as design\nfrom mortise import subject\n'
+           's = subject(design.rack_mount, variants=[{"keystone": k} for k in ("none", "left", "right")])\n')
+    files = {"rack_1u_cradle.py": CRADLE.read_text(), "rack_1u_cradle.req.py": req}
+    d = _runner.describe(files, "rack_1u_cradle.py")
+    assert d["entry"] == "rack_mount"
+    assert d["requirements"] == ["rack_1u_cradle.req.py"]
+    params = {p["name"]: p for p in d["params"]}
+    assert params["keystone"]["default"] == "right" and params["keystone"]["options"] == ["right", "none", "left"]
+    assert params["vents"]["type"] == "bool"
+    assert [v["label"] for v in d["variants"]] == ["keystone='none'", "keystone='left'", "keystone='right'"]
+
+
+def test_describe_prefers_build_and_falls_back_to_a_function_with_defaults():
+    src = "def helper(x):\n    pass\ndef lip():\n    pass\ndef union(*s):\n    pass\ndef make(w=2.5, n=3):\n    pass\n"
+    assert _runner.describe({"a.py": src}, "a.py")["entry"] == "make"
+    assert _runner.describe({"a.py": "def lip():\n    pass\ndef part():\n    pass\n"}, "a.py")["entry"] == "part"
+    d = _runner.describe({"a.py": "def make(w=1):\n    pass\ndef build(width=40, label='x'):\n    pass\n"}, "a.py")
+    assert d["entry"] == "build"
+    assert [(p["name"], p["type"], p["int"]) for p in d["params"]] == [("width", "number", True), ("label", "text", False)]
+    assert _runner.describe({"a.py": "def build(:\n"}, "a.py")["entry"] is None
+
+
+def test_build_with_no_entry_uses_describe():
+    r = _runner.build({"rack_1u_cradle.py": CRADLE.read_text()}, "rack_1u_cradle.py", None, {"keystone": "none"})
+    assert r["entry"] == "rack_mount" and not r["diagnostics"]
+    assert [m["name"] for m in r["members"]] == ["left", "right", "bar", "computer"]
