@@ -12,6 +12,10 @@ Each entry: the question, why it matters, options, and the spec text it blocks. 
 
 **Q5 Preview STL from Lite.** WB-070 keeps all exports in Full and Native. Should Lite allow an STL of its mesh, marked "preview", for a quick test print? It is mesh-accurate to 0.02 mm, but would be printed without exact checks. Proposal: no for v1.
 
-**Q6 The assistant without a server** (WB-084). *Answered 2026-11-29: API keys never go in the browser. The assistant runs only through a server that holds the key (`mortise serve`); the page never asks for or stores a key.*
+**Q6 The assistant without a server** (WB-084). *Answered 2026-11-29: API keys never go in the browser. On a desktop with `mortise serve`, the local server holds the key; on the static site, a hosted relay on the same origin holds it, behind sign-in (WB-086, WB-087, ADR-0002).*
 
 **Q7 Which Full wheel.** *Answered 2026-11-29: the full upstream OCP.wasm build (`cadquery-ocp-novtk-OCP.wasm`, 23.7 MB for 7.9.3.1), pinned by version and hash.* It binds all of OCP, so every module mortise imports is there; the smaller CadQuery-only fork is not used.
+
+**Q8 How people sign in to the relay** (WB-087). Options: GitHub OAuth (the people who'd use it have GitHub accounts; the allow-list is GitHub user names); email magic links (no third-party account, needs an email sender); the host's built-in identity (e.g. Netlify Identity or Cloudflare Access: least code, ties the relay to that host). Proposal: GitHub OAuth. Blocks feature 001 T16.
+
+**Q9 Where the site and relay are hosted.** Tenon's site is on Netlify. Options: Netlify (static site + Functions, streaming responses supported); Cloudflare Pages + Workers (streaming, free tier, Access for sign-in). Either keeps one origin. Proposal: Netlify, to match Tenon, unless streaming limits get in the way. Blocks T09 and T16.

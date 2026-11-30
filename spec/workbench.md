@@ -99,12 +99,24 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 **WB-083** **Edits are proposals.** Each edit MUST show as a diff in the Code pane that the person accepts or rejects. An **Apply automatically** setting MAY let the assistant apply edits and rebuild in a loop, at most 6 builds per request (the iteration budget from the Tenon/CadQuery comparison), stopping when the person types.
 
 **WB-084** **Models and keys.** The assistant MUST work through a provider interface. The first provider is the Anthropic Messages API. **API keys MUST only ever live on a server, never in the browser:**
-- The key MUST come from the server's environment or its config file (for `mortise serve`, the `ANTHROPIC_API_KEY` environment variable or `~/.config/mortise/serve.toml`, readable only by its owner).
-- Every request to the provider MUST be made by the server. The page sends the assistant's messages to its own server, which adds the key and calls the provider.
 - The page MUST NOT ask for, accept, store, display or send an API key, in any tier or setting. There is no key field anywhere in the page.
-- The server MUST NOT send the key, or any part of it, to the page, in responses, errors or logs the page can read.
-- So the assistant is available when the page is served by `mortise serve` (any tier: Lite and Full builds still run in the browser there). On the static site, the Assistant pane MUST explain that the assistant needs `mortise serve` and show the command. A hosted service that holds keys for signed-in people is out of scope; it would need its own ADR.
+- Every request to the provider MUST be made by a server, never by the page. The page sends the assistant's messages to one endpoint on its **own origin**, `POST /assistant/v1/messages` (request and streamed response in the provider's Messages format, minus any credentials), and the server there adds the key and calls the provider.
+- A server MUST NOT send the key, or any part of it, to the page, in responses, errors or logs the page can read.
 - The page MUST work fully without the assistant.
+
+**WB-086** **Which server holds the key.** Two servers implement the WB-084 endpoint, so the page's code is the same in both:
+- **Desktop, with `mortise serve`:** the local server holds the person's own key, from the `ANTHROPIC_API_KEY` environment variable or `~/.config/mortise/serve.toml` (readable only by its owner). No sign-in.
+- **The static site (phones, any browser):** the **assistant relay** (WB-087), hosted on the same origin as the site, holds the project's key. The person signs in first.
+
+**WB-087** **The assistant relay** ([ADR-0002](adr/0002-hosted-assistant-relay.md)):
+- **Same origin.** It MUST be served from the site's own origin (a serverless function on the same host), so the page talks only to its own origin (WB-096) and its session cookie is first-party.
+- **Key.** The provider key MUST be held only in the host's secret store, never in the site's files, the repository or the function's logs.
+- **Sign-in.** Every request MUST carry a session from a sign-in (Q8). The session MUST be an `HttpOnly`, `Secure`, `SameSite=Strict` cookie that page scripts can't read, and MUST expire within 24 hours. Requests without a valid session get 401 and the pane shows **Sign in**.
+- **Who may use it.** Only people on an allow-list the maintainer keeps (in the host's config, not the repository) MAY use it. Others get 403 and a plain message.
+- **Spend limits.** It MUST enforce per-person limits (requests per minute, tokens per day) and a monthly total for the whole relay, set in config. Over a limit, it MUST refuse with 429 and say which limit and when it resets. The maintainer MUST be able to turn the relay off with one setting.
+- **Forwarding only.** It MUST only forward to the provider's Messages endpoint. It MUST take the model from an allow-list in config (requests naming another get 400), cap `max_tokens`, drop any credential or provider header the page sends, and add its own. It MUST NOT fetch URLs or run tools; tools run in the page (WB-082).
+- **Privacy.** It MUST NOT store prompts, workspaces or replies. It MAY log, per request: who, when, model, token counts, status. Nothing else.
+- **Abuse.** It MUST check `Origin` on every request and reject other origins, and MUST limit request bodies (2 MB, matching Tenon TOOL-047h's workspace limit).
 
 **WB-085** Conversation history MUST be kept per workspace in the browser and included when the workspace is downloaded only if the person chooses.
 
@@ -127,6 +139,6 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 ## 10. Hosting
 
-**WB-095** The site MUST be static files (no server code), so it can be hosted anywhere and opened offline once cached. `mortise serve` MUST serve the same files plus the Native backend.
+**WB-095** The site MUST be static files, so it can be hosted anywhere and opened offline once cached; the only server code is the optional assistant relay (WB-087), and everything except the assistant MUST work without it. `mortise serve` MUST serve the same files plus the Native backend.
 
-**WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server calls it). Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
+**WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server or the relay calls it). Sign-in MAY redirect the whole page to the sign-in provider and back (Q8); that is navigation, not a request from the page. Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
