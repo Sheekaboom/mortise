@@ -19,3 +19,54 @@ jobs:
         run: python -m pytest -q -rs
       - name: The example's requirements pass
         run: mortise test examples/rack_cradle
+
+  example-parity:
+    # LK-041: the rack cradle and every mutant, built with CadQuery and with Lite (a few minutes)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Compare the example and its mutants
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m tests.parity.example --jobs 2 | tee example-parity.md
+      - name: Report
+        if: always()
+        run: cat example-parity.md >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    # T04: the Lite tier in a browser. Builds the site (size budget WB-091), then a headless browser
+    # builds the example with it and compares with the native Lite kernel.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]" playwright
+          python -m playwright install --with-deps chromium
+      - name: Build the site (fails over the 6 MB budget)
+        run: python scripts/build_site.py
+      - name: The Lite tier in a browser
+        run: LITE_BROWSER_REPORT=browser-timings.json python -m pytest -q -s tests/web
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo "## Lite tier in the browser"
+            echo
+            echo '```json'
+            cat _site/size-report.json 2>/dev/null | python -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({'first_visit_MB': round(d['first_visit_brotli_bytes']/2**20, 2), 'budget_MB': 6}))" || true
+            cat browser-timings.json 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

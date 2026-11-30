@@ -10,10 +10,11 @@ import math
 from copy import copy
 from typing import Any, Callable, Iterable, Optional, Sequence
 
-from ._geom import Location, Matrix, Plane, Vector, vec
+from ._geom import BoundBox, Location, Matrix, Plane, Vector, vec
+from ._ops import note, operation
 from ._selectors import parse as _parse_selector
 from ._shapes import (Edge, Shape, Wire, compound, make_box, make_cone, make_cylinder, make_prism,
-                      make_revolution, make_sphere, make_wedge, nest_rings, new_face)
+                      make_revolution, make_sphere, make_wedge, mirror_normal, nest_rings, new_face)
 from ._topology import Face, MeshEdge, Vertex
 from ._unsupported import LiteUnsupported, refuse_args
 
@@ -30,6 +31,12 @@ _CADQUERY_ONLY = {
 }
 
 _POINTLIKE = (Vector, Shape, Wire, Edge, Face, MeshEdge, Vertex)
+
+
+def _made(kind: str, solid: Shape, frame: Matrix, local: BoundBox, **fields) -> Shape:
+    """Record a solid for the overlays (LK-030): its outline in its own placement `frame`."""
+    note(kind, solid, frame, after=local, **fields)
+    return solid
 
 
 def _compute_xdir(normal: Vector) -> Vector:
@@ -270,10 +277,13 @@ class Workplane:
                 raise ValueError(f"{o!r} is not supported as a point")
         return out
 
+    def _world_locs(self) -> list[Matrix]:
+        base = self.plane.matrix
+        return [base * m for m in self._local_locs()]
+
     def _at_points(self, make: Callable[[Matrix], Any]) -> list[Any]:
         """Call make(world matrix) once per stack point; the matrix maps local to world."""
-        base = self.plane.matrix
-        return [make(base * m) for m in self._local_locs()]
+        return [make(m) for m in self._world_locs()]
 
     # ---- selecting faces, edges and vertices -------------------------------------------------
 
@@ -360,15 +370,19 @@ class Workplane:
 
     # ---- solids ------------------------------------------------------------------------------
 
+    @operation
     def box(self, length: float, width: float, height: float, centered=True, combine=True,
             clean: bool = True) -> "Workplane":
         if isinstance(centered, bool):
             centered = (centered, centered, centered)
         corner = Vector(-length / 2 if centered[0] else 0, -width / 2 if centered[1] else 0,
                         -height / 2 if centered[2] else 0)
-        solids = self._at_points(lambda m: make_box(length, width, height, corner, m))
+        local = BoundBox(corner.x, corner.y, corner.z, corner.x + length, corner.y + width, corner.z + height)
+        solids = self._at_points(lambda m: _made("box", make_box(length, width, height, corner, m), m, local,
+                                                 size=[length, width, height]))
         return self._combineWithBase(solids, combine, clean)
 
+    @operation
     def cylinder(self, height: float, radius: float, direct=(0, 0, 1), angle: float = 360,
                  centered=True, combine=True, clean: bool = True) -> "Workplane":
         refuse_args("cylinder", {"angle": angle}, {"angle": 360})
@@ -377,9 +391,12 @@ class Workplane:
         base = Vector(0 if centered[0] else radius, 0 if centered[1] else radius,
                       -height / 2 if centered[2] else 0)
         frame = Plane(Vector(), None, vec(direct)).matrix
-        solids = self._at_points(lambda m: make_cylinder(radius, height, base, m * frame))
+        local = BoundBox(base.x - radius, base.y - radius, base.z, base.x + radius, base.y + radius, base.z + height)
+        solids = self._at_points(lambda m: _made("cylinder", make_cylinder(radius, height, base, m * frame),
+                                                 m * frame, local, radius=radius, height=height))
         return self._combineWithBase(solids, combine, clean)
 
+    @operation
     def sphere(self, radius: float, direct=(0, 0, 1), angle1: float = -90, angle2: float = 90,
                angle3: float = 360, centered=True, combine=True, clean: bool = True) -> "Workplane":
         refuse_args("sphere", {"angle1": angle1, "angle2": angle2, "angle3": angle3},
@@ -388,9 +405,12 @@ class Workplane:
             centered = (centered, centered, centered)
         c = Vector(0 if centered[0] else radius, 0 if centered[1] else radius, 0 if centered[2] else radius)
         frame = Plane(Vector(), None, vec(direct)).matrix
-        solids = self._at_points(lambda m: make_sphere(radius, c, m * frame))
+        local = BoundBox(c.x - radius, c.y - radius, c.z - radius, c.x + radius, c.y + radius, c.z + radius)
+        solids = self._at_points(lambda m: _made("sphere", make_sphere(radius, c, m * frame), m * frame, local,
+                                                 radius=radius))
         return self._combineWithBase(solids, combine, clean)
 
+    @operation
     def wedge(self, dx: float, dy: float, dz: float, xmin: float, zmin: float, xmax: float, zmax: float,
               pnt=(0, 0, 0), dir=(0, 0, 1), centered=True, combine=True, clean: bool = True) -> "Workplane":
         # as CadQuery: `pnt` is not used; the centring offset is the wedge's corner
@@ -400,7 +420,9 @@ class Workplane:
                         -dz / 2 if centered[2] else 0)
         # OpenCascade's wedge axes: origin at the corner, oriented by `dir` (the corner is not rotated)
         frame = Matrix.translation(corner) * Plane(Vector(), None, vec(dir)).matrix
-        solids = self._at_points(lambda m: make_wedge(dx, dy, dz, xmin, zmin, xmax, zmax, Vector(), m * frame))
+        local = BoundBox(min(0, xmin), 0, min(0, zmin), max(dx, xmax), dy, max(dz, zmax))
+        solids = self._at_points(lambda m: _made("wedge", make_wedge(dx, dy, dz, xmin, zmin, xmax, zmax, Vector(), m * frame),
+                                                 m * frame, local, size=[dx, dy, dz]))
         return self._combineWithBase(solids, combine, clean)
 
     # ---- holes --------------------------------------------------------------------------------
@@ -408,17 +430,27 @@ class Workplane:
     def largestDimension(self) -> float:
         return self.findSolid().BoundingBox().DiagonalLength
 
-    def _cut_at_points(self, make: Callable[[Matrix], Shape]) -> "Workplane":
+    def _cut_at_points(self, make: Callable[[Matrix], Shape], diameter: float, depth: float,
+                       **fields) -> "Workplane":
         solid = self.findSolid()
-        tools = self._at_points(make)
-        return self.newObject([solid.cut(*tools)])
+        locs = self._world_locs()
+        tools = [make(m) for m in locs]
+        result = solid.cut(*tools)
+        before, after = solid.BoundingBox(), result.BoundingBox()
+        for m, t in zip(locs, tools):
+            note("hole", result, origin=m.apply(Vector()), dir=m.apply_dir(Vector(0, 0, -1)), diameter=diameter,
+                 length=depth, operands=[t.BoundingBox()], before=before, after=after, **fields)
+        return self.newObject([result])
 
     _DOWN = Plane(Vector(), None, Vector(0, 0, -1)).matrix      # local -Z, OpenCascade's frame
 
+    @operation
     def hole(self, diameter: float, depth: Optional[float] = None, clean: bool = True) -> "Workplane":
         depth = self.largestDimension() if depth is None else depth
-        return self._cut_at_points(lambda m: make_cylinder(diameter / 2.0, depth, Vector(), m * self._DOWN))
+        return self._cut_at_points(lambda m: make_cylinder(diameter / 2.0, depth, Vector(), m * self._DOWN),
+                                   diameter, depth)
 
+    @operation
     def cboreHole(self, diameter: float, cboreDiameter: float, cboreDepth: float,
                   depth: Optional[float] = None, clean: bool = True) -> "Workplane":
         depth = self.largestDimension() if depth is None else depth
@@ -427,8 +459,9 @@ class Workplane:
             f = m * self._DOWN
             return make_cylinder(diameter / 2.0, depth, Vector(), f).fuse(
                 make_cylinder(cboreDiameter / 2.0, cboreDepth, Vector(), f))
-        return self._cut_at_points(tool)
+        return self._cut_at_points(tool, diameter, depth, cbore_diameter=cboreDiameter, cbore_depth=cboreDepth)
 
+    @operation
     def cskHole(self, diameter: float, cskDiameter: float, cskAngle: float, depth: Optional[float] = None,
                 clean: bool = True) -> "Workplane":
         depth = self.largestDimension() if depth is None else depth
@@ -438,7 +471,7 @@ class Workplane:
         def tool(m):
             f = m * self._DOWN
             return make_cylinder(diameter / 2.0, depth, Vector(), f).fuse(make_cone(r, 0.0, h, Vector(), f))
-        return self._cut_at_points(tool)
+        return self._cut_at_points(tool, diameter, depth, csk_diameter=cskDiameter, csk_angle_deg=cskAngle)
 
     # ---- 2D: wires and edges ------------------------------------------------------------------
 
@@ -574,6 +607,7 @@ class Workplane:
             rings.append((pts, [ids[e] for e in w.side_edges]))
         return rings
 
+    @operation
     def extrude(self, until, combine=True, clean: bool = True, both: bool = False, taper=None) -> "Workplane":
         if not isinstance(until, (int, float)) or isinstance(until, bool):
             raise LiteUnsupported("extrude(until=)", "only a distance is supported in Lite")
@@ -584,7 +618,15 @@ class Workplane:
         faces = nest_rings(self._rings(self.ctx.popPendingWires()))
         z0, z1 = (-until, until) if both else (0.0, until)
         m = self.plane.matrix
-        solids = [make_prism(f, z0, z1, m) for f in faces]
+        solids = []
+        for f in faces:
+            s = make_prism(f, z0, z1, m)
+            outline = [m.apply(Vector(x, y, z0)) for x, y in f[0][0]]
+            n = max(len(outline), 1)
+            origin = Vector(sum(p.x for p in outline) / n, sum(p.y for p in outline) / n, sum(p.z for p in outline) / n)
+            note("extrude", s, outline=outline, origin=origin, vector=m.apply_dir(Vector(0, 0, z1 - z0)),
+                 length=abs(z1 - z0), after=s.BoundingBox())
+            solids.append(s)
         return self._combineWithBase(solids, combine, clean)
 
     def _prisms(self, z0: float, z1: float) -> list[Shape]:
@@ -592,14 +634,23 @@ class Workplane:
         m = self.plane.matrix
         return [make_prism(f, z0, z1, m) for f in faces]
 
+    @operation
     def cutBlind(self, until, clean: bool = True, both: bool = False, taper=None) -> "Workplane":
         if not isinstance(until, (int, float)) or isinstance(until, bool):
             raise LiteUnsupported("cutBlind(until=)", "only a distance is supported in Lite")
         if taper not in (None, 0, 0.0):
             raise LiteUnsupported("cutBlind(taper=)", "tapered cuts")
         tools = self._prisms(-until, until) if both else self._prisms(0.0, until)
-        return self.newObject([self.findSolid().cut(*tools)])
+        return self.newObject([self._noted_cut(self.findSolid(), tools)])
 
+    @staticmethod
+    def _noted_cut(solid: Shape, tools: Sequence[Shape]) -> Shape:
+        result = solid.cut(*tools)
+        note("subtract", result, before=solid.BoundingBox(), operands=[t.BoundingBox() for t in tools],
+             after=result.BoundingBox())
+        return result
+
+    @operation
     def cutThruAll(self, clean: bool = True, taper: float = 0) -> "Workplane":
         if taper:
             raise LiteUnsupported("cutThruAll(taper=)", "tapered cuts")
@@ -607,8 +658,9 @@ class Workplane:
         bb = solid.BoundingBox()
         reach = bb.DiagonalLength + (bb.center - self.plane.origin).Length + 1.0
         tools = self._prisms(-reach, reach)
-        return self.newObject([solid.cut(*tools)])
+        return self.newObject([self._noted_cut(solid, tools)])
 
+    @operation
     def revolve(self, angleDegrees: float = 360.0, axisStart=None, axisEnd=None, combine=True,
                 clean: bool = True) -> "Workplane":
         angleDegrees %= 360.0
@@ -657,28 +709,48 @@ class Workplane:
         # manifold revolves (radius, height) polygons; nest them as faces with holes
         faces = nest_rings(rings)
         solids = [make_revolution(f, angleDegrees, frame) for f in faces]
+        for s in solids:
+            note("revolve", s, origin=start, dir=axis, angle_deg=angleDegrees, after=s.BoundingBox())
         return self._combineWithBase(solids, combine, clean)
 
     # ---- moving things -----------------------------------------------------------------------
 
+    @operation
     def translate(self, vec_) -> "Workplane":
         v = vec(vec_)
-        return self.newObject([o.translate(v) if isinstance(o, Shape) else o for o in self.objects])
+        out = []
+        for o in self.objects:
+            if isinstance(o, Shape):
+                n = o.translate(v)
+                note("move", n, vector=v, before=o.BoundingBox(), after=n.BoundingBox())
+                o = n
+            out.append(o)
+        return self.newObject(out)
 
+    def _rotated(self, o: Shape, start: Vector, end: Vector, angleDegrees: float) -> Shape:
+        n = o.rotate(start, end, angleDegrees)
+        note("rotate", n, origin=start, dir=end - start, angle_deg=angleDegrees, before=o.BoundingBox(),
+             after=n.BoundingBox())
+        return n
+
+    @operation
     def rotate(self, axisStartPoint, axisEndPoint, angleDegrees: float) -> "Workplane":
-        return self.newObject([o.rotate(vec(axisStartPoint), vec(axisEndPoint), angleDegrees)
-                               if isinstance(o, Shape) else o for o in self.objects])
+        s, e = vec(axisStartPoint), vec(axisEndPoint)
+        return self.newObject([self._rotated(o, s, e, angleDegrees) if isinstance(o, Shape) else o
+                               for o in self.objects])
 
+    @operation
     def rotateAboutCenter(self, axisEndPoint, angleDegrees: float) -> "Workplane":
         end = vec(axisEndPoint)
         out = []
         for o in self.objects:
             if isinstance(o, Shape):
                 c = o.Center()
-                o = o.rotate(c, c + end, angleDegrees)
+                o = self._rotated(o, c, c + end, angleDegrees)
             out.append(o)
         return self.newObject(out)
 
+    @operation
     def mirror(self, mirrorPlane="XY", basePointVector=None, union: bool = False) -> "Workplane":
         face = None
         if isinstance(mirrorPlane, Workplane):
@@ -695,7 +767,13 @@ class Workplane:
         else:
             mp = mirrorPlane if isinstance(mirrorPlane, str) else vec(mirrorPlane)
             bp = Vector() if basePointVector is None else vec(basePointVector)
-        newS = self.newObject([o.mirror(mp, bp) for o in self.vals() if isinstance(o, Shape)])
+        mirrored = []
+        for o in self.vals():
+            if isinstance(o, Shape):
+                n = o.mirror(mp, bp)
+                note("mirror", n, origin=bp, dir=mirror_normal(mp), before=o.BoundingBox(), after=n.BoundingBox())
+                mirrored.append(n)
+        newS = self.newObject(mirrored)
         return self.union(newS) if union else newS
 
     # ---- booleans ----------------------------------------------------------------------------
@@ -711,6 +789,7 @@ class Workplane:
             return [other]
         raise ValueError(f"Cannot {what} type '{type(other)}'")
 
+    @operation
     def union(self, toUnion=None, clean: bool = True, glue: bool = False, tol=None) -> "Workplane":
         shapes = [] if toUnion is None else self._operands(toUnion, "union")
         if isinstance(toUnion, Workplane):
@@ -724,25 +803,35 @@ class Workplane:
             r = shapes[0]
         else:
             raise ValueError("Nothing to union")
+        note("union", r, operands=[s.BoundingBox() for s in ([ref] if ref is not None else []) + shapes],
+             before=ref.BoundingBox() if ref is not None else None, after=r.BoundingBox())
         return self.newObject([r])
 
+    @operation
     def cut(self, toCut, clean: bool = True, tol=None) -> "Workplane":
         ref = self.findSolid()
         shapes = self._operands(toCut, "cut")
         if isinstance(toCut, Workplane):
             self._mergeTags(toCut)
-        return self.newObject([ref.cut(*shapes)])
+        return self.newObject([self._noted_cut(ref, shapes)])
 
+    @operation
     def intersect(self, toIntersect, clean: bool = True, tol=None) -> "Workplane":
         ref = self.findSolid()
         shapes = self._operands(toIntersect, "intersect")
         if isinstance(toIntersect, Workplane):
             self._mergeTags(toIntersect)
-        return self.newObject([ref.intersect(*shapes)])
+        r = ref.intersect(*shapes)
+        note("intersect", r, operands=[s.BoundingBox() for s in [ref, *shapes]], before=ref.BoundingBox(),
+             after=r.BoundingBox())
+        return self.newObject([r])
 
+    @operation
     def combine(self, clean: bool = True, glue: bool = False, tol=None) -> "Workplane":
         items = _shapes_of(self.objects)
         s = items[0].fuse(*items[1:]) if len(items) > 1 else items[0]
+        if len(items) > 1:
+            note("union", s, operands=[i.BoundingBox() for i in items], after=s.BoundingBox())
         return self.newObject([s])
 
     def clean(self) -> "Workplane":

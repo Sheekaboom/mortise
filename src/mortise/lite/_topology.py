@@ -221,7 +221,7 @@ def _circumcenter(points: list[Vector]) -> Vector:
 
 
 def _classify(points: list[Vector], closed: bool, scale: float) -> str:
-    tol = 1e-7 * scale
+    tol = B.REL_EPS * scale
     if not closed and len(points) >= 2:
         a, b = points[0], points[-1]
         d = b - a
@@ -231,16 +231,19 @@ def _classify(points: list[Vector], closed: bool, scale: float) -> str:
         c = (sum((p for p in points), Vector()) * (1.0 / len(points))) if closed else _circumcenter(points)
         rs = [(p - c).Length for p in points]
         r = sum(rs) / len(rs)
-        if r > tol and max(abs(x - r) for x in rs) <= max(1e-6 * scale, 1e-3 * r):
+        if r > tol and max(abs(x - r) for x in rs) <= max(10 * B.REL_EPS * scale, 1e-3 * r):
             return "CIRCLE"
     return "BSPLINE"
 
 
 class Topology:
-    def __init__(self, faces, edges, vertices):
+    def __init__(self, faces, edges, vertices, verts=(), tris=(), tri_face=()):
         self.faces = faces
         self.edges = edges
         self.vertices = vertices
+        self.verts = verts          # mesh positions, (x, y, z)
+        self.tris = tris            # mesh triangles, vertex indices
+        self.tri_face = tri_face    # index into faces of each triangle
 
 
 def build(shape) -> Topology:
@@ -291,7 +294,7 @@ def build(shape) -> Topology:
         if g1 == g2 or gkind[g1] != "plane" or gkind[g2] != "plane":
             continue
         n1, n2 = gnormal[g1], gnormal[g2]
-        if n1.dot(n2) > 1 - 1e-9 and abs(n1.dot(gpoint[g1]) - n1.dot(gpoint[g2])) < 1e-7 * scale:
+        if n1.dot(n2) > 1 - B.NORMAL_EPS and abs(n1.dot(gpoint[g1]) - n1.dot(gpoint[g2])) < B.REL_EPS * scale:
             guf.union(g1, g2)
 
     # faces: connected pieces of each merged group
@@ -301,18 +304,52 @@ def build(shape) -> Topology:
             tuf.union(ts[0], ts[1])
     face_of_root: dict = {}
     tri_face = [0] * nt
-    face_tris: list[list] = []
+    members: list[list[int]] = []
     face_kind: list[str] = []
     for t in range(nt):
         r = tuf.find(t)
         if r not in face_of_root:
-            face_of_root[r] = len(face_tris)
-            face_tris.append([])
+            face_of_root[r] = len(members)
+            members.append([])
             face_kind.append(gkind[guf.find(tri_group[t])])
         f = face_of_root[r]
         tri_face[t] = f
-        face_tris[f].append(tris[t])
-    faces = [Face(V, ft, k) for ft, k in zip(face_tris, face_kind)]
+        members[f].append(t)
+
+    # a face with no area is a rounding artefact (32-bit positions in the browser): fold it into a
+    # neighbouring face
+    def tri_area(t):
+        a, b, c = tris[t]
+        return (V[b] - V[a]).cross(V[c] - V[a]).Length / 2
+
+    sliver = (10 * B.REL_EPS * scale) ** 2
+    areas = [sum(tri_area(t) for t in ts) for ts in members]
+    for f, ts in enumerate(members):
+        if areas[f] >= sliver or not ts:
+            continue
+        target = None
+        for t in ts:
+            a, b, c = tris[t]
+            for u, w in ((a, b), (b, c), (c, a)):
+                for o in edge_tris[(u, w) if u < w else (w, u)]:
+                    g = tri_face[o]
+                    if g != f and areas[g] >= sliver:
+                        target = g
+                        break
+                if target is not None:
+                    break
+            if target is not None:
+                break
+        if target is not None:
+            for t in ts:
+                tri_face[t] = target
+            members[target] += ts
+            members[f] = []
+    keep = [f for f in range(len(members)) if members[f]]
+    renumber = {f: i for i, f in enumerate(keep)}
+    tri_face = [renumber[f] for f in tri_face]
+    face_kind = [face_kind[f] for f in keep]
+    faces = [Face(V, [tris[t] for t in members[f]], k) for f, k in zip(keep, face_kind)]
 
     # edges: mesh edges between two different faces, chained and split at corners
     vfaces: dict = defaultdict(set)
@@ -379,4 +416,4 @@ def build(shape) -> Topology:
             if id(v) not in seen:
                 seen.add(id(v))
                 vertices.append(v)
-    return Topology(faces, edges, vertices)
+    return Topology(faces, edges, vertices, verts, tris, tri_face)
