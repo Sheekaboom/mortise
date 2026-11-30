@@ -1,0 +1,50 @@
+# Plan: Feature 001, web workbench
+
+## Approach
+
+```
+web/                     the static site (WB-095)
+  index.html             page: layouts, editor, 3D view, panels (from Tenon's viewer, Q1)
+  backend/
+    lite.worker.js       Pyodide (trimmed) + mortise.lite as `cadquery` + manifold-3d
+    full.worker.js       Pyodide + OCP.wasm + cadquery + mortise
+    native.js            HTTP/WebSocket client for `mortise serve`
+    protocol.md          the WB-010 interface, message formats
+  assistant/             provider interface (WB-084), Anthropic provider, tools (WB-082)
+  sw.js                  service worker: caches Lite always, Full on request (WB-003)
+src/mortise/lite/        the Lite kernel (pure Python): workplane.py, sketch.py, select.py,
+                         ops.py (recording, LK-030), mesh.py (adapter to manifold: JS or native, Q3)
+src/mortise/lite_checks/ mesh versions of the checks (LK-050, Q4)
+src/mortise/serve.py     `mortise serve` (Native backend + the same site)
+tests/parity/            LK-040 cases: one script per case, run natively with cadquery and with lite
+scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins wheels and hashes
+```
+
+- **One interface, three backends.** The page only speaks WB-010. Lite and Full are Web Workers with the same message protocol; Native is the same messages over HTTP. Tenon did the same with `tenon serve` and its wasm build (`/api/build` vs `tenon_build_ws`).
+- **The Lite kernel is pure Python** over a small mesh adapter. Natively the adapter uses the `manifold3d` package, so the parity suite runs in ordinary CI without a browser. In the browser it calls manifold-3d's JavaScript build.
+- **Faces are tracked by ID.** Every primitive and extrusion tags its triangles with a face ID and a face description (plane or axis); booleans keep manifold's per-triangle IDs; selectors read the descriptions. This is the hardest part of the kernel and goes first after the basic solids.
+- **Checks in Lite reuse mortise's requirement runner** (`requirements.py` is pure Python) with a check backend chosen by `cq.__lite__`: the B-rep checks natively and in Full, the mesh checks in Lite.
+- **The UI starts from Tenon's viewer** (Q1): renderer, layouts (TOOL-044), workspace tabs (TOOL-047), Requirements panel (TOOL-053), overlays (TOOL-046), perf tests (TOOL-045). The editor gains Python highlighting. Scene, diagnostics and test documents change to mortise's formats.
+
+## Data and interfaces touched
+
+- `requirements.py`: choose the check backend; JSON test document gains `tier` and `exact` fields.
+- `cli.py`: `mortise serve`, and `mortise export` (STEP/STL/3MF), used by Native and mirrored in Full.
+- New wire formats in `web/backend/protocol.md`: scene (binary meshes + member metadata + operations), diagnostics, test document.
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Lite and CadQuery disagree in subtle ways (plane conventions, `workplane()` origin, hole direction) | LK-011 lists them; parity cases for each; the example and its mutants as an end-to-end check (LK-041) |
+| Face tracking through booleans is wrong, so `faces(">Z")` picks a different face | Selector parity cases on shapes after booleans; refuse (LK-003) selector forms not covered |
+| Pyodide trimming breaks an import a design needs | Allow-list (LK-061) with a clear message; size budget leaves ~1 MB room |
+| Full wheel is a single-maintainer fork | Pin by hash; upstream wheel as fallback (Q7) |
+| Lite's checks look authoritative | **preview** labels and no plain passes (WB-062, WB-063); approval never from the page (WB-064) |
+| Browser-held API keys leak | Key only in this browser, sent only to the provider, no third-party scripts (WB-084, WB-096); server-held keys in Native |
+| The maintenance cost Tenon's pivot meant to avoid comes back | Lite grows only with parity cases and a real need (LK-002); ADR-0001's revisit conditions |
+
+## Decisions needing an ADR
+
+- ADR-0001 (this feature's basis): two tiers. Proposed.
+- Q3 and Q4 may need ADRs once measured.
