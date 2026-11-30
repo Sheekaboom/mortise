@@ -7,19 +7,37 @@ design's exact OpenCascade geometry:
     from mortise import touches, clear, gap, print_passes, box, part, world_box, rack_space, X, Y, Z
 
 Run them with `mortise test`. See docs/requirements-card.md.
+
+Names load on first use, so `from mortise import lite` (the browser's CadQuery stand-in) works
+without CadQuery or OpenCascade installed.
 """
-from .checks import (X, Y, Z, Check, Direction, Measure, all_of, any_of, box, clear, direction, gap,
-                     insertable, inside, interferes, matches, part, play, rack_space, retained, touches,
-                     world_box)
-from .geom import Part
-from .printing import PRINTERS, print_passes
-from .requirements import manual, require, subject
+from __future__ import annotations
+
+import importlib
 
 __version__ = "0.1.0"
 
-__all__ = [
-    "X", "Y", "Z", "Check", "Direction", "Measure", "Part", "PRINTERS",
-    "all_of", "any_of", "box", "clear", "direction", "gap", "insertable", "inside", "interferes",
-    "manual", "matches", "part", "play", "print_passes", "rack_space", "require", "retained", "subject",
-    "touches", "world_box",
-]
+_EXPORTS = {
+    "checks": ["X", "Y", "Z", "Check", "Direction", "Measure", "all_of", "any_of", "box", "clear", "direction",
+               "gap", "insertable", "inside", "interferes", "matches", "part", "play", "rack_space", "retained",
+               "touches", "world_box"],
+    "geom": ["Part"],
+    "printing": ["PRINTERS", "print_passes"],
+    "requirements": ["manual", "require", "subject"],
+}
+_WHERE = {name: module for module, names in _EXPORTS.items() for name in names}
+
+__all__ = sorted(_WHERE)
+
+
+def __getattr__(name: str):
+    module = _WHERE.get(name)
+    if module is None:
+        raise AttributeError(f"module 'mortise' has no attribute '{name}'")
+    value = getattr(importlib.import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(list(globals()) + __all__)

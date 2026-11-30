@@ -62,3 +62,17 @@ cylinders of the same radius stay two faces).
 **How it shows:** a face count one higher in that case.
 
 **Why accepted:** it's rare in printed parts, and selection by position still picks both.
+
+## Positions are 32-bit in the browser
+
+**What:** manifold-3d's JavaScript build takes and returns mesh positions as 32-bit floats (about 7
+significant digits); natively they are 64-bit. manifold computes in double precision inside, so only
+the positions going in and out are rounded.
+
+**How it shows:** in the browser, sizes and positions differ from the native Lite kernel's by up to
+about 1e-5 mm on a 200 mm part, and volumes by about 1e-6 relative; a face whose area rounds to
+nothing is folded into its neighbour. For the rack cradle, every member's face count, volume (within
+1e-5) and bounding box (within 0.001 mm) match the native build (tests/web/test_browser.py).
+
+**Why accepted:** it is far below LK-012's 0.02 mm, and parity with CadQuery (LK-040) is measured
+natively, where positions are exact.
