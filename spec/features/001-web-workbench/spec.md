@@ -24,11 +24,11 @@
 7. Desktop and phone layouts pass the Tenon-derived layout tests (pane parity, breakpoint, tab counts, click-to-locate).
 8. The assistant, given the cradle and "make the dovetail play 0.2 mm", proposes a diff to `DT_PLAY` and nothing else, and R13 still passes after it's applied (recorded eval, one run per model).
 9. The page makes no request to any origin but its own, and no API key ever appears in the page, its storage or its network traffic (network and storage test, WB-084, WB-096).
-10. The relay rejects a request without a session (401), from someone not on the allow-list (403), over a limit (429), from another origin, or naming a model not allowed (400), and its logs hold no prompt text (relay tests, WB-087).
+10. The relay rejects a request without a session or without a valid key cookie (401), a key cookie from another GitHub user (401), a request from another origin, or naming a model not allowed (400); a key never appears in its logs, responses or anything it writes; rotating the encryption secret makes old key cookies unusable (relay tests, WB-087).
 
 ## Out of scope (for this feature)
 
 - Rotation checks, STEP input, print orientation (mortise core roadmap).
-- Real-time collaboration, and accounts beyond the relay's sign-in and allow-list.
+- Real-time collaboration, and accounts beyond the relay's GitHub sign-in.
 - A VS Code extension (the workbench page could later be hosted in one, as Tenon planned).
 - Lite support for fillets, chamfers, shells, lofts, sweeps and text.
