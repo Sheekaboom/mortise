@@ -11,23 +11,31 @@ from copy import copy
 from typing import Any, Callable, Iterable, Optional, Sequence
 
 from ._geom import Location, Matrix, Plane, Vector, vec
-from ._shapes import (Edge, Shape, Wire, compound, make_box, make_cylinder, make_prism, make_sphere,
-                      nest_rings, new_face)
+from ._selectors import parse as _parse_selector
+from ._shapes import (Edge, Shape, Wire, compound, make_box, make_cone, make_cylinder, make_prism,
+                      make_revolution, make_sphere, make_wedge, nest_rings, new_face)
+from ._topology import Face, MeshEdge, Vertex
 from ._unsupported import LiteUnsupported, refuse_args
 
 # Workplane methods CadQuery has that Lite doesn't (yet). Asking for one raises LiteUnsupported, so
 # a design gets "needs Full" instead of an AttributeError; a misspelt name still gets AttributeError.
 _CADQUERY_ONLY = {
-    "ancestors", "apply", "bezier", "cboreHole", "chamfer", "compounds", "consolidateWires",
-    "cskHole", "cutBlind", "cutEach", "cutThruAll", "each", "edges", "ellipse", "ellipseArc",
-    "export", "exportSvg", "faces", "fillet", "filter", "hLine", "hLineTo", "hole", "interpPlate",
-    "invoke", "largestDimension", "line", "lineTo", "loft", "map", "mirrorX", "mirrorY", "move",
-    "moveTo", "offset2D", "parametricCurve", "parametricSurface", "placeSketch", "polarArray",
-    "polarLine", "polarLineTo", "pushPoints", "radiusArc", "rarray", "revolve", "sagittaArc",
-    "section", "shell", "shells", "siblings", "sketch", "slot2D", "solids", "sort", "spline",
-    "splineApprox", "split", "sweep", "tangentArcPoint", "text", "threePointArc", "toOCC",
-    "toPending", "toSvg", "twistExtrude", "vLine", "vLineTo", "vertices", "wedge", "wires",
+    "ancestors", "apply", "bezier", "chamfer", "compounds", "consolidateWires", "cutEach", "each",
+    "ellipse", "ellipseArc", "export", "exportSvg", "fillet", "filter", "interpPlate", "invoke",
+    "loft", "map", "mirrorX", "mirrorY", "move", "offset2D", "parametricCurve", "parametricSurface",
+    "placeSketch", "polarLine", "polarLineTo", "radiusArc", "sagittaArc", "section", "shell",
+    "shells", "siblings", "sketch", "solids", "sort", "spline", "splineApprox", "split", "sweep",
+    "tangentArcPoint", "text", "threePointArc", "toOCC", "toPending", "toSvg", "twistExtrude",
+    "wires",
 }
+
+_POINTLIKE = (Vector, Shape, Wire, Edge, Face, MeshEdge, Vertex)
+
+
+def _compute_xdir(normal: Vector) -> Vector:
+    """CadQuery's x direction for a workplane on a face: Z x normal, or X when the face is flat."""
+    xd = Vector(0, 0, 1).cross(normal)
+    return Vector(1, 0, 0) if xd.Length < 0.0001 else xd
 
 
 class _Context:
@@ -180,15 +188,46 @@ class Workplane:
         if centerOption not in {"CenterOfMass", "ProjectedOrigin", "CenterOfBoundBox"}:
             raise ValueError("Undefined centerOption value provided.")
         if len(self.objects) > 1:
-            raise ValueError("If multiple objects selected, they all must be planar faces.")
-        obj = self.val()
-        if not isinstance(obj, (Shape, Vector, Wire, Edge)):
-            raise ValueError("Needs a face or a vertex or point on a work plane")
-        if centerOption == "CenterOfBoundBox" and isinstance(obj, Shape):
-            center = obj.CenterOfBoundBox()
+            faces = [o for o in self.objects if isinstance(o, Face)]
+            if len(faces) < len(self.objects) or not all(f.geomType() == "PLANE" for f in faces):
+                raise ValueError("If multiple objects selected, they all must be planar faces.")
+            n0, c0 = faces[0].normalAt(), faces[0].Center()
+            for f in faces[1:]:
+                if f.normalAt().cross(n0).Length > 0.0001 or abs(n0.dot(c0 - f.Center())) > 0.0001:
+                    raise ValueError("Selected faces must be co-planar.")
+            if centerOption == "CenterOfBoundBox":
+                bb = faces[0].BoundingBox()
+                for f in faces[1:]:
+                    bb = bb.add(f.BoundingBox())
+                center = bb.center
+            else:
+                total = sum(f.Area() for f in faces)
+                center = sum((f.Center() * f.Area() for f in faces), Vector()) * (1.0 / total)
+            normal = n0
+            xdir = _compute_xdir(normal)
         else:
-            center = obj.Center()
-        normal, xdir = self.plane.zDir, self.plane.xDir
+            obj = self.val()
+            if isinstance(obj, Face):
+                if obj.geomType() != "PLANE":
+                    raise LiteUnsupported("workplane() on a curved face")
+                center = obj.CenterOfBoundBox() if centerOption == "CenterOfBoundBox" else obj.Center()
+                normal = obj.normalAt(center)
+                xdir = _compute_xdir(normal)
+            elif isinstance(obj, _POINTLIKE):
+                if centerOption == "CenterOfBoundBox" and hasattr(obj, "CenterOfBoundBox"):
+                    center = obj.CenterOfBoundBox()
+                else:
+                    center = obj.Center()
+                pv = self.parent.val() if self.parent is not None else None
+                if isinstance(pv, Face):
+                    if pv.geomType() != "PLANE":
+                        raise LiteUnsupported("workplane() on a curved face")
+                    normal = pv.normalAt(center)
+                    xdir = _compute_xdir(normal)
+                else:
+                    normal, xdir = self.plane.zDir, self.plane.xDir
+            else:
+                raise ValueError("Needs a face or a vertex or point on a work plane")
         if centerOption == "ProjectedOrigin":
             orig = self.plane.origin if origin is None else vec(origin)
             center = orig.projectToPlane(Plane(center, xdir, normal))
@@ -215,24 +254,96 @@ class Workplane:
 
     # ---- placing things at each point on the stack ------------------------------------------
 
-    def _local_points(self) -> list[Vector]:
-        """The stack's points in plane coordinates (the plane origin when the stack is empty)."""
+    def _local_locs(self) -> list[Matrix]:
+        """One local placement per stack item, as CadQuery's eachpoint: an object's centre (in the
+        plane's orientation), or a Location as given (pushPoints, rarray, polarArray); the plane
+        origin when the stack is empty."""
         if not self.objects:
-            return [Vector()]
-        pts = []
+            return [Matrix()]
+        out = []
         for o in self.objects:
-            if isinstance(o, (Vector, Shape, Wire, Edge)):
-                pts.append(self.plane.toLocalCoords(o.Center()))
-            elif isinstance(o, Location):
-                pts.append(self.plane.toLocalCoords(o.m.apply((0, 0, 0))))
+            if isinstance(o, Location):
+                out.append(o.m)
+            elif isinstance(o, _POINTLIKE):
+                out.append(Matrix.translation(self.plane.toLocalCoords(o.Center())))
             else:
                 raise ValueError(f"{o!r} is not supported as a point")
-        return pts
+        return out
 
     def _at_points(self, make: Callable[[Matrix], Any]) -> list[Any]:
         """Call make(world matrix) once per stack point; the matrix maps local to world."""
         base = self.plane.matrix
-        return [make(base * Matrix.translation(p)) for p in self._local_points()]
+        return [make(base * m) for m in self._local_locs()]
+
+    # ---- selecting faces, edges and vertices -------------------------------------------------
+
+    def _collect(self, what: str, tag: Optional[str]) -> list:
+        src = self._getTagged(tag) if tag else self
+        out: dict = {}
+        for o in src.objects:
+            if isinstance(o, Shape):
+                items = {"Faces": o.Faces, "Edges": o.Edges, "Vertices": o.Vertices}[what]()
+            elif isinstance(o, Face):
+                items = {"Faces": lambda: [o], "Edges": o.Edges, "Vertices": o.Vertices}[what]()
+            elif isinstance(o, MeshEdge):
+                items = {"Faces": lambda: [], "Edges": lambda: [o], "Vertices": o.Vertices}[what]()
+            elif isinstance(o, Vertex):
+                items = [o] if what == "Vertices" else []
+            else:
+                items = []
+            for i in items:
+                out[id(i)] = i
+        return list(out.values())
+
+    def _select(self, what: str, selector, tag) -> "Workplane":
+        objs = self._collect(what, tag)
+        if selector is not None:
+            if not isinstance(selector, str):
+                raise LiteUnsupported(f"{what.lower()}(<Selector object>)", "use a selector string in Lite")
+            objs = _parse_selector(selector).filter(objs)
+        return self.newObject(objs)
+
+    def faces(self, selector=None, tag: Optional[str] = None) -> "Workplane":
+        return self._select("Faces", selector, tag)
+
+    def edges(self, selector=None, tag: Optional[str] = None) -> "Workplane":
+        return self._select("Edges", selector, tag)
+
+    def vertices(self, selector=None, tag: Optional[str] = None) -> "Workplane":
+        return self._select("Vertices", selector, tag)
+
+    # ---- points -------------------------------------------------------------------------------
+
+    def pushPoints(self, pntList) -> "Workplane":
+        return self.newObject([p if isinstance(p, Location) else self.plane.toWorldCoords(tuple(vec(p)))
+                               for p in pntList])
+
+    def rarray(self, xSpacing: float, ySpacing: float, xCount: int, yCount: int, center=True) -> "Workplane":
+        if (xSpacing <= 0 and ySpacing <= 0) or xCount < 1 or yCount < 1:
+            raise ValueError("Spacing and count must be > 0 in at least one direction")
+        if isinstance(center, bool):
+            center = (center, center)
+        ox = -xSpacing * (xCount - 1) * 0.5 if center[0] else 0.0
+        oy = -ySpacing * (yCount - 1) * 0.5 if center[1] else 0.0
+        pts = [(xSpacing * x + ox, ySpacing * y + oy) for x in range(xCount) for y in range(yCount)]
+        return self.pushPoints(pts)
+
+    def polarArray(self, radius: float, startAngle: float, angle: float, count: int, fill: bool = True,
+                   rotate: bool = True) -> "Workplane":
+        if count < 1:
+            raise ValueError(f"At least 1 element required, requested {count}")
+        if fill:
+            if abs(math.remainder(angle, 360)) < 1e-6:
+                angle = angle / count
+            else:
+                angle = angle / (count - 1) if count > 1 else startAngle
+        locs = []
+        for i in range(count):
+            phi_deg = startAngle + angle * i
+            phi = math.radians(phi_deg)
+            x, y = radius * math.cos(phi), radius * math.sin(phi)
+            locs.append(Location(Vector(x, y), Vector(0, 0, 1), phi_deg) if rotate else Location(Vector(x, y)))
+        return self.pushPoints(locs)
 
     def _combineWithBase(self, objs: Sequence[Shape], mode=True, clean: bool = True) -> "Workplane":
         if mode:
@@ -280,11 +391,60 @@ class Workplane:
         solids = self._at_points(lambda m: make_sphere(radius, c, m * frame))
         return self._combineWithBase(solids, combine, clean)
 
+    def wedge(self, dx: float, dy: float, dz: float, xmin: float, zmin: float, xmax: float, zmax: float,
+              pnt=(0, 0, 0), dir=(0, 0, 1), centered=True, combine=True, clean: bool = True) -> "Workplane":
+        # as CadQuery: `pnt` is not used; the centring offset is the wedge's corner
+        if isinstance(centered, bool):
+            centered = (centered, centered, centered)
+        corner = Vector(-dx / 2 if centered[0] else 0, -dy / 2 if centered[1] else 0,
+                        -dz / 2 if centered[2] else 0)
+        # OpenCascade's wedge axes: origin at the corner, oriented by `dir` (the corner is not rotated)
+        frame = Matrix.translation(corner) * Plane(Vector(), None, vec(dir)).matrix
+        solids = self._at_points(lambda m: make_wedge(dx, dy, dz, xmin, zmin, xmax, zmax, Vector(), m * frame))
+        return self._combineWithBase(solids, combine, clean)
+
+    # ---- holes --------------------------------------------------------------------------------
+
+    def largestDimension(self) -> float:
+        return self.findSolid().BoundingBox().DiagonalLength
+
+    def _cut_at_points(self, make: Callable[[Matrix], Shape]) -> "Workplane":
+        solid = self.findSolid()
+        tools = self._at_points(make)
+        return self.newObject([solid.cut(*tools)])
+
+    _DOWN = Plane(Vector(), None, Vector(0, 0, -1)).matrix      # local -Z, OpenCascade's frame
+
+    def hole(self, diameter: float, depth: Optional[float] = None, clean: bool = True) -> "Workplane":
+        depth = self.largestDimension() if depth is None else depth
+        return self._cut_at_points(lambda m: make_cylinder(diameter / 2.0, depth, Vector(), m * self._DOWN))
+
+    def cboreHole(self, diameter: float, cboreDiameter: float, cboreDepth: float,
+                  depth: Optional[float] = None, clean: bool = True) -> "Workplane":
+        depth = self.largestDimension() if depth is None else depth
+
+        def tool(m):
+            f = m * self._DOWN
+            return make_cylinder(diameter / 2.0, depth, Vector(), f).fuse(
+                make_cylinder(cboreDiameter / 2.0, cboreDepth, Vector(), f))
+        return self._cut_at_points(tool)
+
+    def cskHole(self, diameter: float, cskDiameter: float, cskAngle: float, depth: Optional[float] = None,
+                clean: bool = True) -> "Workplane":
+        depth = self.largestDimension() if depth is None else depth
+        r = cskDiameter / 2.0
+        h = r / math.tan(math.radians(cskAngle / 2.0))
+
+        def tool(m):
+            f = m * self._DOWN
+            return make_cylinder(diameter / 2.0, depth, Vector(), f).fuse(make_cone(r, 0.0, h, Vector(), f))
+        return self._cut_at_points(tool)
+
     # ---- 2D: wires and edges ------------------------------------------------------------------
 
     def _add_wires(self, local_wire: Wire) -> "Workplane":
         base = self.plane.matrix
-        wires = [local_wire.moved(Location(base * Matrix.translation(p))) for p in self._local_points()]
+        wires = [local_wire.moved(Location(base * m)) for m in self._local_locs()]
         if not local_wire.forConstruction:
             self.ctx.pendingWires.extend(wires)
         return self.newObject(wires)
@@ -313,6 +473,37 @@ class Workplane:
             pts.append(Vector(radius * math.cos(o), radius * math.sin(o)))
         return self._add_wires(Wire.polygon(pts, forConstruction))
 
+    def slot2D(self, length: float, diameter: float, angle: float = 0) -> "Workplane":
+        return self._add_wires(Wire.slot(length, diameter, angle))
+
+    def moveTo(self, x: float = 0, y: float = 0) -> "Workplane":
+        return self.newObject([self.plane.toWorldCoords((x, y))])
+
+    def lineTo(self, x: float, y: float, forConstruction: bool = False) -> "Workplane":
+        start = self._findFromPoint(False)
+        e = Edge(start, self.plane.toWorldCoords((x, y)))
+        if not forConstruction:
+            self._addPendingEdge(e)
+        return self.newObject([e])
+
+    def line(self, xDist: float, yDist: float, forConstruction: bool = False) -> "Workplane":
+        p = self._findFromPoint(True)
+        return self.lineTo(p.x + xDist, p.y + yDist, forConstruction)
+
+    def hLine(self, distance: float, forConstruction: bool = False) -> "Workplane":
+        return self.line(distance, 0, forConstruction)
+
+    def vLine(self, distance: float, forConstruction: bool = False) -> "Workplane":
+        return self.line(0, distance, forConstruction)
+
+    def hLineTo(self, xCoord: float, forConstruction: bool = False) -> "Workplane":
+        p = self._findFromPoint(True)
+        return self.lineTo(xCoord, p.y, forConstruction)
+
+    def vLineTo(self, yCoord: float, forConstruction: bool = False) -> "Workplane":
+        p = self._findFromPoint(True)
+        return self.lineTo(p.x, yCoord, forConstruction)
+
     def _addPendingEdge(self, edge: Edge) -> None:
         self.ctx.pendingEdges.append(edge)
         if self.ctx.firstPoint is None:
@@ -320,10 +511,12 @@ class Workplane:
 
     def _findFromPoint(self, useLocalCoords: bool = False) -> Vector:
         obj = self.objects[-1] if self.objects else self.plane.origin
-        if isinstance(obj, Edge):
+        if isinstance(obj, (Edge, MeshEdge)):
             p = obj.endPoint()
         elif isinstance(obj, Vector):
             p = obj
+        elif isinstance(obj, Vertex):
+            p = obj.Center()
         else:
             raise ValueError(f"Cannot convert object type {type(obj)} to vector.")
         return self.plane.toLocalCoords(p) if useLocalCoords else p
@@ -394,6 +587,78 @@ class Workplane:
         solids = [make_prism(f, z0, z1, m) for f in faces]
         return self._combineWithBase(solids, combine, clean)
 
+    def _prisms(self, z0: float, z1: float) -> list[Shape]:
+        faces = nest_rings(self._rings(self.ctx.popPendingWires()))
+        m = self.plane.matrix
+        return [make_prism(f, z0, z1, m) for f in faces]
+
+    def cutBlind(self, until, clean: bool = True, both: bool = False, taper=None) -> "Workplane":
+        if not isinstance(until, (int, float)) or isinstance(until, bool):
+            raise LiteUnsupported("cutBlind(until=)", "only a distance is supported in Lite")
+        if taper not in (None, 0, 0.0):
+            raise LiteUnsupported("cutBlind(taper=)", "tapered cuts")
+        tools = self._prisms(-until, until) if both else self._prisms(0.0, until)
+        return self.newObject([self.findSolid().cut(*tools)])
+
+    def cutThruAll(self, clean: bool = True, taper: float = 0) -> "Workplane":
+        if taper:
+            raise LiteUnsupported("cutThruAll(taper=)", "tapered cuts")
+        solid = self.findSolid()
+        bb = solid.BoundingBox()
+        reach = bb.DiagonalLength + (bb.center - self.plane.origin).Length + 1.0
+        tools = self._prisms(-reach, reach)
+        return self.newObject([solid.cut(*tools)])
+
+    def revolve(self, angleDegrees: float = 360.0, axisStart=None, axisEnd=None, combine=True,
+                clean: bool = True) -> "Workplane":
+        angleDegrees %= 360.0
+        angleDegrees = 360.0 if angleDegrees == 0 else angleDegrees
+        # as CadQuery: the axis is given in plane coordinates; the default end depends on the start's
+        # world y coordinate (a quirk of CadQuery's code, kept so results match)
+        if axisStart is None:
+            start = self.plane.toWorldCoords((0, 0))
+        else:
+            start = self.plane.toWorldCoords(tuple(vec(axisStart)))
+        if axisEnd is None:
+            end = self.plane.toWorldCoords((0, start.y)) if start.y != 0 else self.plane.toWorldCoords((0, 1))
+        else:
+            end = self.plane.toWorldCoords(tuple(vec(axisEnd)))
+        axis = (end - start).normalized()
+        wires = self.ctx.popPendingWires()
+        # radial direction: in the workplane, perpendicular to the axis, towards the profile
+        radial = self.plane.zDir.cross(axis).normalized()
+        pts_all = [p for w in wires for p in w.points]
+        side = [(p - start).dot(radial) for p in pts_all]
+        if max(side) <= 1e-9:
+            radial = radial * -1.0
+            side = [-x for x in side]
+        if min(side) < -1e-7:
+            raise ValueError("The profile crosses the axis of revolution")
+        frame = Matrix.frame(start, radial, axis.cross(radial), axis)   # local X radial, Z along the axis
+        rings = []
+        for w in wires:
+            ids = []
+            for k, kind in enumerate(w.edge_kinds):
+                if kind == "arc":
+                    c = w.arc_centers[k]
+                    on_axis = c is not None and (c - start).cross(axis).Length < 1e-7
+                    ids.append(new_face("sphere" if on_axis else "torus"))
+                else:
+                    ids.append(None)
+            pts = [((p - start).dot(radial), (p - start).dot(axis)) for p in w.points]
+            side_ids = []
+            for i, e in enumerate(w.side_edges):
+                if ids[e] is None:                      # a line: its revolution is a plane, cylinder or cone
+                    (r0, h0), (r1, h1) = pts[i], pts[(i + 1) % len(pts)]
+                    kind = "plane" if abs(h1 - h0) < 1e-9 else "cylinder" if abs(r1 - r0) < 1e-9 else "cone"
+                    ids[e] = new_face(kind)
+                side_ids.append(ids[e])
+            rings.append((pts, side_ids))
+        # manifold revolves (radius, height) polygons; nest them as faces with holes
+        faces = nest_rings(rings)
+        solids = [make_revolution(f, angleDegrees, frame) for f in faces]
+        return self._combineWithBase(solids, combine, clean)
+
     # ---- moving things -----------------------------------------------------------------------
 
     def translate(self, vec_) -> "Workplane":
@@ -415,10 +680,22 @@ class Workplane:
         return self.newObject(out)
 
     def mirror(self, mirrorPlane="XY", basePointVector=None, union: bool = False) -> "Workplane":
-        if isinstance(mirrorPlane, Workplane) or not isinstance(mirrorPlane, (str, tuple, list, Vector)):
-            raise LiteUnsupported("mirror(mirrorPlane=<face>)", "mirroring about a selected face")
-        bp = Vector() if basePointVector is None else vec(basePointVector)
-        newS = self.newObject([o.mirror(mirrorPlane, bp) for o in self.vals() if isinstance(o, Shape)])
+        face = None
+        if isinstance(mirrorPlane, Workplane):
+            face = mirrorPlane.val()
+            if not isinstance(face, Face):
+                raise ValueError(f"Face required, got {face}")
+        elif isinstance(mirrorPlane, Face):
+            face = mirrorPlane
+        if face is not None:
+            if face.geomType() != "PLANE":
+                raise LiteUnsupported("mirror(<curved face>)")
+            mp = face.normalAt()
+            bp = face.Center() if basePointVector is None else vec(basePointVector)
+        else:
+            mp = mirrorPlane if isinstance(mirrorPlane, str) else vec(mirrorPlane)
+            bp = Vector() if basePointVector is None else vec(basePointVector)
+        newS = self.newObject([o.mirror(mp, bp) for o in self.vals() if isinstance(o, Shape)])
         return self.union(newS) if union else newS
 
     # ---- booleans ----------------------------------------------------------------------------

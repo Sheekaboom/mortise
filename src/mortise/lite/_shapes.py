@@ -62,6 +62,7 @@ class Shape:
 
     def __init__(self, handle):
         self._h = handle
+        self._topo = None   # faces, edges and vertices, built on first use (_topology.py)
 
     # identity
     @property
@@ -117,7 +118,27 @@ class Shape:
 
     def move(self, loc: Location) -> "Shape":
         self._h = B.transform(self._h, loc.m.m)
+        self._topo = None
         return self
+
+    # topology (LK-013, LK-014)
+    def _topology(self):
+        if self._topo is None:
+            from ._topology import build
+            self._topo = build(self)
+        return self._topo
+
+    def Faces(self) -> list:
+        return list(self._topology().faces)
+
+    def Edges(self) -> list:
+        return list(self._topology().edges)
+
+    def Vertices(self) -> list:
+        return list(self._topology().vertices)
+
+    def Area(self) -> float:
+        return sum(f.Area() for f in self.Faces())
 
     def transformShape(self, m: Matrix) -> "Shape":
         return self.transformed_by(m)
@@ -315,6 +336,127 @@ def make_sphere(radius: float, center, m: Matrix) -> Shape:
     return _solid(verts, tris, [fid] * len(tris), m)
 
 
+def make_cone(r1: float, r2: float, height: float, base, m: Matrix) -> Shape:
+    """A cone or frustum along local +Z from `base` (local): radius r1 at the base, r2 at the top."""
+    if height <= 0 or r1 < 0 or r2 < 0 or (r1 == 0 and r2 == 0):
+        raise ValueError("Cone needs a positive height and a positive radius")
+    b = vec(base)
+    n = segments(max(r1, r2))
+    side, bottom, top = new_face("cone"), new_face("plane"), new_face("plane")
+    verts, tris, fids = [], [], []
+
+    def ring(r, z):
+        if r == 0:
+            verts.append(Vector(b.x, b.y, z))
+            return [len(verts) - 1] * n
+        start = len(verts)
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            verts.append(Vector(b.x + r * math.cos(a), b.y + r * math.sin(a), z))
+        return list(range(start, start + n))
+
+    lo, hi = ring(r1, b.z), ring(r2, b.z + height)
+    for i in range(n):
+        j = (i + 1) % n
+        if r1 > 0 and r2 > 0:
+            tris += [(lo[i], lo[j], hi[j]), (lo[i], hi[j], hi[i])]
+            fids += [side, side]
+        elif r2 == 0:
+            tris.append((lo[i], lo[j], hi[0])); fids.append(side)
+        else:
+            tris.append((lo[0], hi[j], hi[i])); fids.append(side)
+    if r1 > 0:
+        verts.append(Vector(b.x, b.y, b.z)); c = len(verts) - 1
+        for i in range(n):
+            tris.append((c, lo[(i + 1) % n], lo[i])); fids.append(bottom)
+    if r2 > 0:
+        verts.append(Vector(b.x, b.y, b.z + height)); c = len(verts) - 1
+        for i in range(n):
+            tris.append((c, hi[i], hi[(i + 1) % n])); fids.append(top)
+    # drop unused apex duplicates: the apex is a single vertex already
+    return _solid(verts, tris, fids, m)
+
+
+def _retag_planar(h) -> Shape:
+    """Give a convex all-planar solid one face ID per plane (used after a hull)."""
+    verts, tris, _, _ = B.mesh(h)
+    by_plane: dict[tuple, int] = {}
+    fids = []
+    for a, b2, c in tris:
+        pa, pb, pc = Vector(*verts[a]), Vector(*verts[b2]), Vector(*verts[c])
+        nrm = (pb - pa).cross(pc - pa).normalized()
+        key = (round(nrm.x, 6), round(nrm.y, 6), round(nrm.z, 6), round(nrm.dot(pa), 6))
+        if key not in by_plane:
+            by_plane[key] = new_face("plane")
+        fids.append(by_plane[key])
+    return Shape(B.make(verts, tris, fids))
+
+
+def make_wedge(dx, dy, dz, xmin, zmin, xmax, zmax, corner, m: Matrix) -> Shape:
+    """OpenCascade's wedge: the box (0..dx, 0..dy, 0..dz) whose face at y = dy shrinks to
+    x in [xmin, xmax], z in [zmin, zmax]; from `corner` (local), placed by `m`."""
+    c = vec(corner)
+    pts = [(0, 0, 0), (dx, 0, 0), (dx, 0, dz), (0, 0, dz),
+           (xmin, dy, zmin), (xmax, dy, zmin), (xmax, dy, zmax), (xmin, dy, zmax)]
+    world = [m.apply(Vector(x + c.x, y + c.y, z + c.z)).toTuple() for x, y, z in pts]
+    return _retag_planar(B.hull(world))
+
+
+def make_revolution(rings: list[tuple[list[tuple[float, float]], list[int]]], degrees: float,
+                    frame: Matrix) -> Shape:
+    """Revolve rings given as (radius, height) points about the frame's Z axis by `degrees`
+    (right-handed, starting in the frame's XZ half-plane at +X), and tag faces: each ring side
+    becomes the face whose ID it carries; the end caps of a partial revolve get their own."""
+    polys = [pts for pts, _ in rings]
+    rmax = max((abs(r) for pts in polys for r, _ in pts), default=1.0)
+    # manifold takes the segment count for a full turn and scales it for a partial one; at least 96,
+    # like spheres, so a revolved circle (two polygon approximations) stays within 0.5% in volume
+    h = B.revolve(polys, segments(rmax, minimum=96), degrees)
+    verts, tris, _, _ = B.mesh(h)
+    sides = []                                   # (r0, h0, r1, h1, face id)
+    for pts, ids in rings:
+        for i, (r0, h0) in enumerate(pts):
+            r1, h1 = pts[(i + 1) % len(pts)]
+            sides.append((r0, h0, r1, h1, ids[i]))
+    caps = {}
+    a_end = math.radians(degrees)
+
+    def seg_dist(r, z, s):
+        r0, h0, r1, h1, _ = s
+        dr, dh = r1 - r0, h1 - h0
+        L2 = dr * dr + dh * dh
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((r - r0) * dr + (z - h0) * dh) / L2))
+        return math.hypot(r - (r0 + t * dr), z - (h0 + t * dh))
+
+    scale = max(1.0, rmax)
+    sin_e, cos_e = math.sin(a_end), math.cos(a_end)
+
+    def in_plane(P, nx, ny):                     # all points in the plane through Z with normal (nx, ny, 0)
+        return all(abs(x * nx + y * ny) < 1e-7 * scale for x, y, _ in P)
+
+    fids = []
+    for tri in tris:
+        P = [verts[i] for i in tri]
+        rz = [(math.hypot(x, y), z) for x, y, z in P]
+        cap = None
+        if degrees < 360:
+            if in_plane(P, 0.0, 1.0):
+                cap = "start"
+            elif in_plane(P, -sin_e, cos_e):
+                cap = "end"
+        if cap is not None:
+            if cap not in caps:
+                caps[cap] = new_face("plane")
+            fids.append(caps[cap])
+            continue
+        best = min(sides, key=lambda s: max(seg_dist(r, z, s) for r, z in rz))
+        fids.append(best[4])
+    world = [frame.apply(Vector(*p)).toTuple() for p in verts]
+    if frame.determinant() < 0:
+        tris = [(a, c, b) for a, b, c in tris]
+    return Shape(B.make(world, tris, fids))
+
+
 # ---- edges and wires (2D sketching on a workplane) -------------------------------------------
 
 class Edge:
@@ -344,11 +486,13 @@ class Wire:
     """
 
     def __init__(self, points: Sequence[Vector], side_edges: Sequence[int], edge_kinds: Sequence[str],
-                 forConstruction: bool = False):
+                 forConstruction: bool = False, arc_centers: Sequence[Vector | None] | None = None):
         self.points = [vec(p) for p in points]
         self.side_edges = list(side_edges)
         self.edge_kinds = list(edge_kinds)
         self.forConstruction = forConstruction
+        # the centre of each arc edge (None for a line), so a revolve can tell a sphere from a torus
+        self.arc_centers = list(arc_centers) if arc_centers is not None else [None] * len(self.edge_kinds)
 
     @staticmethod
     def polygon(points: Sequence[Vector], forConstruction: bool = False) -> "Wire":
@@ -360,7 +504,32 @@ class Wire:
     @staticmethod
     def circle(radius: float, forConstruction: bool = False) -> "Wire":
         pts = [Vector(x, y, 0) for x, y in circle_points(radius)]
-        return Wire(pts, [0] * len(pts), ["arc"], forConstruction)
+        return Wire(pts, [0] * len(pts), ["arc"], forConstruction, [Vector()])
+
+    @staticmethod
+    def slot(length: float, diameter: float, angle: float = 0.0) -> "Wire":
+        """cadquery's slot2D: overall `length`, width `diameter`, centred, rotated by `angle` degrees."""
+        r = diameter / 2.0
+        half = length / 2.0 - r
+        if half < 0:
+            raise ValueError("slot2D: length must be at least the diameter")
+        n = segments(r) // 2                         # points per half circle
+        pts, sides, centers = [], [], []
+        # edge 0: top line, left to right; edge 1: right arc; edge 2: bottom line; edge 3: left arc
+        pts.append(Vector(-half, r)); sides.append(0)
+        for i in range(n):                           # right arc from (half, r) down to (half, -r)
+            a = math.pi / 2 - math.pi * i / n
+            pts.append(Vector(half + r * math.cos(a), r * math.sin(a))); sides.append(1)
+        pts.append(Vector(half, -r)); sides.append(2)
+        for i in range(n):                           # left arc from (-half, -r) up to (-half, r)
+            a = -math.pi / 2 - math.pi * i / n
+            pts.append(Vector(-half + r * math.cos(a), r * math.sin(a))); sides.append(3)
+        centers = [None, Vector(half, 0), None, Vector(-half, 0)]
+        w = Wire(pts, sides, ["line", "arc", "line", "arc"], False, centers)
+        if angle:
+            rot = Location(Matrix.rotation((0, 0, 1), math.radians(angle)))
+            w = w.moved(rot)
+        return w
 
     @staticmethod
     def assemble(edges: Sequence[Edge]) -> "Wire":
@@ -377,7 +546,8 @@ class Wire:
         return Wire(pts, list(range(len(pts))), ["line"] * len(pts))
 
     def moved(self, loc: Location) -> "Wire":
-        return Wire([loc.m.apply(p) for p in self.points], self.side_edges, self.edge_kinds, self.forConstruction)
+        return Wire([loc.m.apply(p) for p in self.points], self.side_edges, self.edge_kinds, self.forConstruction,
+                    [None if c is None else loc.m.apply(c) for c in self.arc_centers])
 
     def Center(self) -> Vector:
         n = len(self.points)
