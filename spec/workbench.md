@@ -144,5 +144,4 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 **WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server or the relay calls it). Sign-in MAY redirect the whole page to the sign-in provider and back (Q8); that is navigation, not a request from the page. Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
 
-
 **WB-097** **Tenon links.** tenoncad.com served Tenon until Tenon was frozen. A URL whose fragment is a Tenon share link (`#src=` or `#ws=` holding `.tenon` files) MUST open a notice that Tenon is frozen, with a link to the same design on Tenon's Netlify address, instead of loading it as a mortise workspace.
