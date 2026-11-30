@@ -10,16 +10,14 @@ web/                     the static site (WB-095)
     full.worker.js       Pyodide + OCP.wasm + cadquery + mortise
     native.js            HTTP/WebSocket client for `mortise serve`
     protocol.md          the WB-010 interface, message formats
-  assistant/             Assistant pane (page side): talks only to its own server (WB-084)
+  assistant/             Assistant pane (page side): talks only to the `mortise serve` that served it (WB-084)
   sw.js                  service worker: caches Lite always, Full on request (WB-003)
 src/mortise/lite/        the Lite kernel (pure Python): workplane.py, sketch.py, select.py,
                          ops.py (recording, LK-030), mesh.py (adapter to manifold: JS or native, Q3)
 src/mortise/lite_checks/ mesh versions of the checks (LK-050, Q4)
 src/mortise/serve.py     `mortise serve` (Native backend + the same site + /assistant/v1/messages
                          with the person's key from the environment or config)
-netlify/functions/       the hosted assistant relay: one Netlify Function on tenoncad.com
-                         (GitHub sign-in, each person's key in an encrypted cookie, forwarding; WB-087)
-netlify.toml             site build, headers (wasm MIME, CSP limiting requests to the origin), redirects
+netlify.toml             static site build and headers (wasm MIME, CSP limiting requests to the origin)
 tests/parity/            LK-040 cases: one script per case, run natively with cadquery and with lite
 scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins wheels and hashes
 ```
@@ -45,13 +43,12 @@ scripts/build-site.py    builds web/ into _site/: trims Pyodide (LK-061), pins w
 | Pyodide trimming breaks an import a design needs | Allow-list (LK-061) with a clear message; size budget leaves ~1 MB room |
 | Full's upstream wheel is large (23.7 MB, ~12 s first load in Chrome) | Load only on request, in the background, cached (WB-003); budget in WB-090 |
 | Lite's checks look authoritative | **preview** labels and no plain passes (WB-062, WB-063); approval never from the page (WB-064) |
-| API keys leak | Keys never reach the browser: only `mortise serve` or the relay (per request, from the person's encrypted cookie) uses them (WB-084); the page talks only to its own origin (WB-096) |
+| A key is seen by anyone but its owner and Anthropic | Keys exist only on the owner's machine, read by `mortise serve`; no key in the page, the site or its host; no online assistant (WB-084, WB-086, ADR-0002) |
 | tenoncad.com moves from Tenon, so old Tenon share links (`#src=`) open the mortise page | The page recognises a Tenon share link and says Tenon is frozen, with a link to Tenon's Netlify address (WB-097) |
-| A person's key leaks from the relay | Stateless relay; key only in an encrypted `HttpOnly` cookie, decrypted per request and never written; secret rotation revokes all; a dedicated, expiring, spend-capped key recommended (WB-087) |
 | The maintenance cost Tenon's pivot meant to avoid comes back | Lite grows only with parity cases and a real need (LK-002); ADR-0001's revisit conditions |
 
 ## Decisions needing an ADR
 
 - ADR-0001 (this feature's basis): two tiers. Proposed.
-- ADR-0002: the hosted assistant relay. Proposed.
+- ADR-0002: keys stay on their owner's machine; no online assistant for now. Accepted.
 - Q3 and Q4 may need ADRs once measured.

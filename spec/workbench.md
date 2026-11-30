@@ -98,29 +98,21 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 **WB-083** **Edits are proposals.** Each edit MUST show as a diff in the Code pane that the person accepts or rejects. An **Apply automatically** setting MAY let the assistant apply edits and rebuild in a loop, at most 6 builds per request (the iteration budget from the Tenon/CadQuery comparison), stopping when the person types.
 
-**WB-084** **Models and keys.** The assistant MUST work through a provider interface. The first provider is the Anthropic Messages API. **Each person uses their own key. No key belonging to the project or the maintainer exists anywhere: not in the repository, the site's files, or the host's settings.**
-- Page scripts MUST NOT be able to read, store or send a key, in any tier or setting. The workbench page has no key field; a key is only ever entered on the separate key page (WB-087), which runs no scripts.
-- Every request to the provider MUST be made by a server, never by the page. The page sends the assistant's messages to one endpoint on its **own origin**, `POST /assistant/v1/messages` (request and streamed response in the provider's Messages format, minus any credentials), and the server there adds the person's key and calls the provider.
-- A server MUST NOT send the key, or any part of it, to the page, in responses, errors or logs the page can read.
-- The page MUST work fully without the assistant, and a deployment MUST be able to turn the assistant off entirely (WB-088).
+**WB-084** **Models and keys.** The assistant MUST work through a provider interface. The first provider is the Anthropic Messages API. **No one but the key's owner and the provider may ever see an API key** ([ADR-0002](adr/0002-keys-stay-with-owner.md)):
+- A key MUST stay on its owner's own machine, read by `mortise serve` from the `ANTHROPIC_API_KEY` environment variable or `~/.config/mortise/serve.toml` (readable only by its owner). It MUST be sent only to the provider's API, over HTTPS.
+- The page MUST NOT ask for, accept, read, store or send a key, in any tier or setting. There is no key field anywhere, and no key in any cookie, browser storage, URL, file or log.
+- The page sends the assistant's messages to `POST /assistant/v1/messages` on its own origin, which exists only when the page is served by `mortise serve` (request and streamed response in the provider's Messages format, minus any credentials). `mortise serve` adds the key and calls the provider.
+- `mortise serve` MUST NOT send the key, or any part of it, to the page, in responses, errors or logs the page can read, and MUST NOT write it to any log or file.
+- The page MUST work fully without the assistant.
 
-**WB-086** **Where the person's key is kept.** Two servers implement the WB-084 endpoint, so the page's code is the same in both:
-- **Desktop, with `mortise serve`:** on the person's own machine, from the `ANTHROPIC_API_KEY` environment variable or `~/.config/mortise/serve.toml` (readable only by its owner). No sign-in.
-- **The web (tenoncad.com, phones, any browser):** in the person's own browser, inside an encrypted cookie that page scripts can't read, after they sign in (WB-087). The site stores nothing.
+**WB-086** **Where the assistant is available.** Only on a page served by the person's own `mortise serve`, with the person's own key:
+- `mortise serve` MUST listen only on `127.0.0.1` by default.
+- `--host ADDRESS` MAY expose it to a private network, so the person can open their own workbench from their phone (for example over Tailscale). The key still never leaves the machine, but anyone who can reach the address could use it, so `--host` MUST require a pairing code printed in the terminal, entered once per device and held in an `HttpOnly` session cookie (the code and cookie are not the key and never contain it). `mortise serve` MUST refuse `--host` with a public address unless `--allow-public` is also given, and warn when it is.
+- On the static site (tenoncad.com, or any host), the assistant does not exist (WB-088).
 
-**WB-087** **The assistant relay** ([ADR-0002](adr/0002-hosted-assistant-relay.md)), a stateless Netlify Function on the site's origin:
-- **Same origin.** It MUST be served from the site's own origin, so the page talks only to its own origin (WB-096) and its cookies are first-party.
-- **Sign-in with GitHub** (Q8). The relay MUST sign people in with a GitHub OAuth app, asking for no scopes beyond reading the public profile. The flow: **Sign in with GitHub** navigates the page to `/assistant/auth/login`, which redirects to GitHub with a random `state` held in a short-lived (10 minute) `HttpOnly`, `Secure`, `SameSite=Lax` cookie; GitHub returns to `/assistant/auth/callback`, which checks `state`, exchanges the code server-side, reads the GitHub user ID, discards the GitHub token, and sets the session cookie. The session MUST be a signed `HttpOnly`, `Secure`, `SameSite=Strict` cookie that page scripts can't read, expiring within 24 hours.
-- **Adding a key.** After sign-in, **Add your Claude key** navigates to `/assistant/key`: a plain HTML form served by the relay, with no scripts (`Content-Security-Policy: script-src 'none'`), that posts directly to the relay over HTTPS. The page MUST say, in plain words, where the key will be kept, that it is never stored on the server, and how to remove it. It MUST recommend a **dedicated key** for this site: in its own Claude Console workspace with a monthly spend limit, and with an expiry (7 or 30 days), so a leaked key is capped in cost and time and can be disabled without touching other keys. The relay MUST check the key with the provider (a minimal request) before keeping it.
-- **Keeping the key.** The relay MUST encrypt the key, together with the GitHub user ID and an expiry, with an authenticated cipher (AES-256-GCM) under a server secret, and set it as a cookie that is `HttpOnly`, `Secure`, `SameSite=Strict` and limited to `Path=/assistant/`. The cookie MUST expire within 30 days, or sooner if the person chooses. The relay MUST NOT write the key anywhere else: no database, no file, no log, no error report.
-- **Using the key.** On each `/assistant/v1/messages` request, the relay MUST decrypt the key cookie, check that its user ID matches the session and that it hasn't expired, call the provider with the key, and forget it when the request ends. A missing or invalid session gets 401 (**Sign in with GitHub**); a missing, expired or mismatched key cookie gets 401 (**Add your Claude key**).
-- **Removing it.** **Forget my key** and **Sign out** MUST clear the key cookie. Signing out MUST also clear the session.
-- **Secrets the host holds.** The host's settings hold only the GitHub OAuth app's client secret and the cookie encryption and signing secrets. Rotating the encryption secret MUST make every stored key cookie unusable, so the maintainer can revoke them all at once.
-- **Forwarding only.** It MUST only forward to the provider's Messages endpoint. It MUST take the model from an allow-list in config (requests naming another get 400), cap `max_tokens`, drop any credential or provider header the page sends, and add the person's key. It MUST NOT fetch URLs or run tools; tools run in the page (WB-082).
-- **Privacy.** It MUST NOT store prompts, workspaces or replies. It MAY log, per request: GitHub user ID, time, model, token counts, status. Never the key or any part of it.
-- **Abuse.** It MUST check `Origin` on every request and reject other origins, limit request bodies (2 MB, matching Tenon TOOL-047h), and rate-limit per person.
+**WB-087** *Removed 2026-11-30: the hosted assistant relay. No online service handles keys (ADR-0002).*
 
-**WB-088** **Turning the assistant off.** A deployment setting (`MORTISE_ASSISTANT=off`) MUST remove the assistant: the relay answers 404 and the page hides the Assistant pane. `mortise serve` without a key MUST behave the same.
+**WB-088** **Assistant off.** On the static site the Assistant pane MUST say that the assistant runs only through `mortise serve` on the person's own computer, with the commands to install and start it, and MUST offer nothing else (no key field, no sign-in). `mortise serve` without a key MUST show the same explanation, with how to set `ANTHROPIC_API_KEY`.
 
 **WB-085** Conversation history MUST be kept per workspace in the browser and included when the workspace is downloaded only if the person chooses.
 
@@ -143,8 +135,8 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 ## 10. Hosting
 
-**WB-095** The site is hosted on **Netlify** at **tenoncad.com** (Q9), with a deploy preview per pull request; the relay (WB-087) is a Netlify Function on the same origin. The site MUST be static files, so it can be hosted anywhere and opened offline once cached; the only server code is the optional assistant relay (WB-087), and everything except the assistant MUST work without it. `mortise serve` MUST serve the same files plus the Native backend.
+**WB-095** The site is hosted on **Netlify** at **tenoncad.com** (Q9), with a deploy preview per pull request. It MUST be static files only, with no server functions, so it can be hosted anywhere and opened offline once cached. `mortise serve` MUST serve the same files plus the Native backend and the assistant endpoint (WB-084).
 
-**WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server or the relay calls it). Sign-in MAY redirect the whole page to the sign-in provider and back (Q8); that is navigation, not a request from the page. Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
+**WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (only `mortise serve` calls it, WB-084). Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.
 
 **WB-097** **Tenon links.** tenoncad.com served Tenon until Tenon was frozen. A URL whose fragment is a Tenon share link (`#src=` or `#ws=` holding `.tenon` files) MUST open a notice that Tenon is frozen, with a link to the same design on Tenon's Netlify address, instead of loading it as a mortise workspace.

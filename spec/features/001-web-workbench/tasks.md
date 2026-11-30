@@ -23,6 +23,10 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 ## W3: Native and the assistant
 
 - [ ] T13 **`mortise serve`:** the Native backend over the same protocol, file watching, lock files read-only, tests after each build (WB-061) — *proves:* the page against a local server passes the same e2e tests; can start after T05.
-- [ ] T14 **Assistant pane:** the `/assistant/v1/messages` endpoint in `mortise serve` with the person's key (WB-084, WB-086), Anthropic provider, context (WB-081), tools (WB-082), diffs (WB-083), the Lite supported-calls card — *proves:* acceptance criterion 8 as a recorded eval; a test that the page never sends or receives a key; depends on T07 (tests as a tool) and T13.
+- [ ] T14 **Assistant pane:** the `/assistant/v1/messages` endpoint in `mortise serve` with the person's key from their machine (WB-084), `--host` with a pairing code (WB-086), the static site's explanation (WB-088), Anthropic provider, context (WB-081), tools (WB-082), diffs (WB-083), the Lite supported-calls card — *proves:* acceptance criteria 8–10; depends on T07 (tests as a tool) and T13.
 - [ ] T15 **Budgets in CI:** WB-090's timings, reported as Tenon TOOL-045c — *proves:* the report on each PR; depends on T10.
-- [ ] T16 **Assistant relay** ([ADR-0002](../../adr/0002-hosted-assistant-relay.md)): the same endpoint as a same-origin serverless function, GitHub OAuth sign-in and sign-out (Q8), the script-free key page, the encrypted key cookie and **Forget my key**, per-person rate limits, the off switch (WB-088), forwarding rules, privacy-safe logging (WB-087), as a Netlify Function deployed with the site at tenoncad.com (Q9) — *proves:* acceptance criterion 10; the T14 assistant eval run through the relay; depends on T09 and T14.
+- [ ] ~~T16 Assistant relay~~ *Removed 2026-11-30 (ADR-0002).*
+
+## Later (not part of this feature)
+
+- [ ] T17 **Online assistant through Claude Platform OAuth** (Q10): people link their own Claude organization on Claude's approval page, with their own spend cap, and the assistant works on tenoncad.com without anyone handing over a key. Needs its own ADR first, showing it keeps ADR-0002's rule (no API key exists to see; the OAuth tokens are short-lived, revocable by the person, never logged, and held no longer than a request needs), and answering how the site's server authenticates (Workload Identity Federation) without a long-lived secret. Start when the OAuth beta ends or when a prototype answers those points.
