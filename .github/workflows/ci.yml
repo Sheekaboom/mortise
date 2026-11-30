@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -e ".[dev]"
-      - name: Unit tests
-        run: python -m pytest -q
+      - name: Unit tests and Lite kernel parity with CadQuery (LK-040)
+        run: python -m pytest -q -rs
       - name: The example's requirements pass
         run: mortise test examples/rack_cradle

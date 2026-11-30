@@ -11,7 +11,8 @@ requires-python = ">=3.10"
 dependencies = ["cadquery>=2.4"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+lite = ["manifold3d>=3.5"]
+dev = ["pytest>=7", "manifold3d>=3.5"]
 
 [project.scripts]
 mortise = "mortise.cli:main"
