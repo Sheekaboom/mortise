@@ -6,7 +6,7 @@ Each entry: the question, why it matters, options, and the spec text it blocks. 
 
 **Q2 Which devices are "capable" of Full** (WB-004). `navigator.deviceMemory` is only in Chromium browsers and rounds down. Options: memory ≥ 4 GB; a timed trial load; always ask. Blocks WB-004's final wording.
 
-**Q3 Calling manifold from Pyodide** (LK-060). Options: (a) the JavaScript `manifold-3d` package through Pyodide's `js` bridge, with a thin adapter so the same kernel also runs on the native `manifold3d` Python package for the parity suite; (b) a Pyodide build of the `manifold3d` Python package, if one exists or can be built small, which removes the adapter. Proposal: (a), revisit after a size check of (b).
+**Q3 Calling manifold from Pyodide** (LK-060). *Answered 2026-11-30 (T04): the JavaScript `manifold-3d` package through Pyodide's bridge (`src/mortise/lite/_backend_js.py`), behind the same functions as the native `manifold3d` backend; the kernel above them is shared. A Pyodide build of `manifold3d` wasn't needed.*
 
 **Q4 Lite's checks: port or rewrite?** (LK-050). Tenon's mesh judge is Rust. Options: port the needed parts to Python over manifold (one language with mortise, slower); compile Tenon's `verify`/`print3d` mesh code to wasm and call it (fast, but couples mortise to Tenon's Rust crates). Proposal: Python port of the fit and motion checks first, measure, then decide for printing checks.
 

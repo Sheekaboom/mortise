@@ -1,0 +1,9 @@
+{
+  "name": "mortise-workbench",
+  "private": true,
+  "description": "The mortise web workbench (spec/workbench.md). Versions are exact; package-lock.json pins their hashes (WB-096).",
+  "dependencies": {
+    "manifold-3d": "3.5.5",
+    "pyodide": "314.0.8"
+  }
+}

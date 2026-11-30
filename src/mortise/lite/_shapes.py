@@ -432,7 +432,7 @@ def make_revolution(rings: list[tuple[list[tuple[float, float]], list[int]]], de
     sin_e, cos_e = math.sin(a_end), math.cos(a_end)
 
     def in_plane(P, nx, ny):                     # all points in the plane through Z with normal (nx, ny, 0)
-        return all(abs(x * nx + y * ny) < 1e-7 * scale for x, y, _ in P)
+        return all(abs(x * nx + y * ny) < B.REL_EPS * scale for x, y, _ in P)
 
     fids = []
     for tri in tris:

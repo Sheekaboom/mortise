@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+
+# workbench site build (scripts/build_site.py)
+_site/
+web/node_modules/
