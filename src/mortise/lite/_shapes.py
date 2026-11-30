@@ -12,7 +12,7 @@ import math
 from typing import Iterable, Sequence
 
 from . import _backend as B
-from ._geom import BoundBox, Location, Matrix, Plane, Vector, vec
+from ._geom import BoundBox, Location, Matrix, Vector, vec
 
 # ---- settings -------------------------------------------------------------------------------
 
@@ -287,7 +287,7 @@ def make_cylinder(radius: float, height: float, base, m: Matrix) -> Shape:
 def make_sphere(radius: float, center, m: Matrix) -> Shape:
     """A sphere (latitude-longitude mesh), placed by `m`."""
     c = vec(center)
-    n_lon = segments(radius, minimum=64)
+    n_lon = segments(radius, minimum=96)
     n_lat = n_lon // 2
     fid = new_face("sphere")
     verts = [Vector(c.x, c.y, c.z - radius)]

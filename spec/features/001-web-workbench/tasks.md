@@ -4,7 +4,7 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 
 ## W1: Lite tier and the page
 
-- [ ] T01 **Lite kernel core:** mesh adapter (native `manifold3d`), `Workplane` stack, named planes (LK-011), `box`, `cylinder`, `sphere`, `rect`/`circle`/`polygon`/`polyline` + `extrude`, `translate`/`rotate`/`mirror`, booleans, `BoundingBox`/`Volume`, `LiteUnsupported` (LK-003) — *proves:* parity harness (LK-040) and the first ~30 cases, run against real CadQuery in CI.
+- [x] T01 **Lite kernel core:** mesh adapter (native `manifold3d`), `Workplane` stack, named planes (LK-011), `box`, `cylinder`, `sphere`, `rect`/`circle`/`polygon`/`polyline` + `extrude`, `translate`/`rotate`/`mirror`, booleans, `BoundingBox`/`Volume`, `LiteUnsupported` (LK-003) — *proves:* parity harness (LK-040) and the first ~30 cases, run against real CadQuery in CI.
 - [ ] T02 **Faces and selectors:** face IDs through booleans (LK-013), `faces`/`edges`/`vertices` selectors, `workplane()` on a face with CadQuery's origin rules, `tag`, `hole`/`cboreHole`/`cskHole`, `pushPoints`/`rarray`/`polarArray`, `cutBlind`/`cutThruAll`, `revolve`, `slot2D`, `wedge` — *proves:* parity cases for every LK-001 row; depends on T01.
 - [ ] T03 **The example in Lite:** the rack cradle builds for all variants within tolerance; mutants report (LK-041) — *proves:* `tests/parity/test_example.py`; depends on T02.
 - [ ] T04 **Lite in the browser:** `lite.worker.js`, trimmed Pyodide (LK-061), JS mesh adapter (Q3), the WB-010 `build` message, `scripts/build-site.py` with pinned hashes — *proves:* a headless browser builds the cradle; size check ≤ 6 MB (WB-091); depends on T03.
