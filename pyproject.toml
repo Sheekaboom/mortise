@@ -22,3 +22,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: builds many designs with CadQuery (minutes); run in its own CI job"]
+addopts = "-m 'not slow'"
