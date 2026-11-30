@@ -11,7 +11,7 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 | Tier | Runs | Geometry | Download | For |
 |---|---|---|---|---|
 | **Lite** | Pyodide (trimmed) + the Lite kernel on manifold-3d, in a Web Worker | mesh preview (LK tolerances) | ≤ 6 MB first visit, then cached | developing, on any device |
-| **Full** | Pyodide + OCP.wasm + CadQuery + mortise, in a Web Worker | exact B-rep | ~30–35 MB first visit, then cached | exact checks and export in the browser |
+| **Full** | Pyodide + OCP.wasm (upstream `cadquery-ocp-novtk` wheel) + CadQuery + mortise, in a Web Worker | exact B-rep | ~30–35 MB first visit, then cached | exact checks and export in the browser |
 | **Native** | `mortise serve` on the person's machine | exact B-rep | ~1–2 MB page | daily work where mortise is installed |
 
 **WB-002** Lite MUST be the default for a page served as a static site. Native MUST be the default when the page is served by `mortise serve`.
@@ -98,10 +98,13 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 **WB-083** **Edits are proposals.** Each edit MUST show as a diff in the Code pane that the person accepts or rejects. An **Apply automatically** setting MAY let the assistant apply edits and rebuild in a loop, at most 6 builds per request (the iteration budget from the Tenon/CadQuery comparison), stopping when the person types.
 
-**WB-084** **Models and keys.** The assistant MUST work through a provider interface. The first provider is the Anthropic Messages API:
-- In Native, the key MUST stay on the server (environment variable or `mortise serve` config) and requests MUST go through the server.
-- In Lite and Full, the person MAY enter their own key. It MUST be stored only in this browser, MUST be sent only to the provider's API, and the page MUST say so where the key is entered.
-- The page MUST work fully without a key; the Assistant pane then explains how to add one.
+**WB-084** **Models and keys.** The assistant MUST work through a provider interface. The first provider is the Anthropic Messages API. **API keys MUST only ever live on a server, never in the browser:**
+- The key MUST come from the server's environment or its config file (for `mortise serve`, the `ANTHROPIC_API_KEY` environment variable or `~/.config/mortise/serve.toml`, readable only by its owner).
+- Every request to the provider MUST be made by the server. The page sends the assistant's messages to its own server, which adds the key and calls the provider.
+- The page MUST NOT ask for, accept, store, display or send an API key, in any tier or setting. There is no key field anywhere in the page.
+- The server MUST NOT send the key, or any part of it, to the page, in responses, errors or logs the page can read.
+- So the assistant is available when the page is served by `mortise serve` (any tier: Lite and Full builds still run in the browser there). On the static site, the Assistant pane MUST explain that the assistant needs `mortise serve` and show the command. A hosted service that holds keys for signed-in people is out of scope; it would need its own ADR.
+- The page MUST work fully without the assistant.
 
 **WB-085** Conversation history MUST be kept per workspace in the browser and included when the workspace is downloaded only if the person chooses.
 
@@ -115,7 +118,7 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 | Lite: later visits to the first model shown | ≤ 3 s | ≤ 6 s |
 | Lite: rebuild after an edit (one variant) | ≤ 1 s | ≤ 3 s |
 | Lite: requirements preview (one variant) | ≤ 5 s | ≤ 15 s |
-| Full: load with cached files, to ready | ≤ 10 s | ≤ 20 s |
+| Full: load with cached files, to ready | ≤ 15 s | ≤ 30 s |
 | Full: rebuild after an edit (one variant) | ≤ 3 s | — |
 
 **WB-091** Lite's first-visit download MUST stay ≤ 6 MB compressed, measured in CI from the built site. Full's MUST be reported in CI, not limited.
@@ -126,4 +129,4 @@ Tenon's viewer is the model to follow (`viewer/index.html` and `spec/architectur
 
 **WB-095** The site MUST be static files (no server code), so it can be hosted anywhere and opened offline once cached. `mortise serve` MUST serve the same files plus the Native backend.
 
-**WB-096** The site MUST NOT load scripts or data from other origins at run time except the AI provider's API (WB-084). Pyodide, the wheels and manifold MUST be served from the site itself, with pinned versions and hashes.
+**WB-096** The page MUST NOT make requests to any other origin at run time, including the AI provider (WB-084: the server calls it). Pyodide, the wheels and manifold MUST be served from the page's own origin, with pinned versions and hashes.

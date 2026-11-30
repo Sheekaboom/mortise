@@ -10,7 +10,7 @@
 - As a designer at a computer, I edit a CadQuery file and see the model, the overlay of the line I'm on, and which requirements pass, about a second after I stop typing.
 - As a designer about to print, I load the full kernel, run the requirements exactly, and download STEP and 3MF files.
 - As a designer with mortise installed, I run `mortise serve examples/rack_cradle` and get the same page with native speed and exact results after every build.
-- As a designer, I ask the assistant "make the dovetails 0.2 mm looser and check R13", review its diff, accept it, and see the requirement re-run.
+- As a designer running `mortise serve`, I ask the assistant "make the dovetails 0.2 mm looser and check R13", review its diff, accept it, and see the requirement re-run.
 - As a reviewer, I can tell at a glance whether a result is a preview or exact.
 
 ## Acceptance criteria
@@ -23,7 +23,7 @@
 6. STEP, STL and 3MF exported from Full re-import natively with the same solids as the native export: volume within 1e-6 relative and bounding box within 0.001 mm for STEP, and within LK-012's chord error for STL and 3MF.
 7. Desktop and phone layouts pass the Tenon-derived layout tests (pane parity, breakpoint, tab counts, click-to-locate).
 8. The assistant, given the cradle and "make the dovetail play 0.2 mm", proposes a diff to `DT_PLAY` and nothing else, and R13 still passes after it's applied (recorded eval, one run per model).
-9. No request leaves the page except to the AI provider (network test, WB-096).
+9. The page makes no request to any origin but its own, and no API key ever appears in the page, its storage or its network traffic (network and storage test, WB-084, WB-096).
 
 ## Out of scope (for this feature)
 

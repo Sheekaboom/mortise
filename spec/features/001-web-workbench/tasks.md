@@ -8,7 +8,7 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 - [ ] T02 **Faces and selectors:** face IDs through booleans (LK-013), `faces`/`edges`/`vertices` selectors, `workplane()` on a face with CadQuery's origin rules, `tag`, `hole`/`cboreHole`/`cskHole`, `pushPoints`/`rarray`/`polarArray`, `cutBlind`/`cutThruAll`, `revolve`, `slot2D`, `wedge` — *proves:* parity cases for every LK-001 row; depends on T01.
 - [ ] T03 **The example in Lite:** the rack cradle builds for all variants within tolerance; mutants report (LK-041) — *proves:* `tests/parity/test_example.py`; depends on T02.
 - [ ] T04 **Lite in the browser:** `lite.worker.js`, trimmed Pyodide (LK-061), JS mesh adapter (Q3), the WB-010 `build` message, `scripts/build-site.py` with pinned hashes — *proves:* a headless browser builds the cradle; size check ≤ 6 MB (WB-091); depends on T03.
-- [ ] T05 **The page from Tenon's viewer** (Q1): layouts, 3D view, Code pane with Python, workspace tabs and zip, parameter panel and variant presets (WB-030, WB-031), diagnostics with click-to-locate, tier badge (WB-005) — *proves:* layout parity and perf tests ported from Tenon (TOOL-044, TOOL-045); depends on T04.
+- [ ] T05 **The page, copied from Tenon's viewer** (Q1): copy `viewer/index.html` and its tests, then adapt: layouts, 3D view, Code pane with Python, workspace tabs and zip, parameter panel and variant presets (WB-030, WB-031), diagnostics with click-to-locate, tier badge (WB-005) — *proves:* layout parity and perf tests ported from Tenon (TOOL-044, TOOL-045); depends on T04.
 - [ ] T06 **Operation overlays:** recording (LK-030) and drawing (WB-035) — *proves:* overlay tests ported from Tenon TOOL-046; depends on T05.
 - [ ] T07 **Requirements in Lite:** mesh fit and motion checks (LK-050, Q4), the runner choosing the backend, Requirements panel with **preview** labels (WB-060..WB-063) — *proves:* the cradle's R1–R13 in Lite agree with native on pass/fail, or are unverified; depends on T05.
 - [ ] T08 **Lite printing checks** (port of Tenon's mesh judge) — *proves:* the cradle's R8 and mutants' print defects in Lite; depends on T07.
@@ -16,12 +16,12 @@ Each task is one PR, in order unless a dependency says otherwise. "Proves" names
 
 ## W2: Full tier and export
 
-- [ ] T10 **Full worker:** OCP.wasm wheel choice (Q7), real cadquery + mortise in Pyodide, background load with progress, cache and remove (WB-003), capable-device check (WB-004, Q2), **Build with Full** from the `lite-unsupported` diagnostic — *proves:* a `fillet` design builds after loading Full; depends on T09.
+- [ ] T10 **Full worker:** upstream OCP.wasm wheel pinned by hash (Q7), real cadquery + mortise in Pyodide, background load with progress, cache and remove (WB-003), capable-device check (WB-004, Q2), **Build with Full** from the `lite-unsupported` diagnostic — *proves:* a `fillet` design builds after loading Full; depends on T09.
 - [ ] T11 **Exact tests in the page:** **Run exact** (WB-063) in Full — *proves:* Full's test document equals native `mortise test --json` for the cradle; depends on T10.
 - [ ] T12 **Export:** `mortise export` (CLI) and Full's export for STEP, STL, 3MF; Lite's export menu states the requirement (WB-070..WB-072) — *proves:* acceptance criterion 6; depends on T10.
 
 ## W3: Native and the assistant
 
 - [ ] T13 **`mortise serve`:** the Native backend over the same protocol, file watching, lock files read-only, tests after each build (WB-061) — *proves:* the page against a local server passes the same e2e tests; can start after T05.
-- [ ] T14 **Assistant pane:** provider interface, Anthropic provider, browser-held key (Q6) and server-held key (WB-084), context (WB-081), tools (WB-082), diffs (WB-083), the Lite supported-calls card — *proves:* acceptance criterion 8 as a recorded eval; depends on T07 (tests as a tool) and T13 for the server key.
+- [ ] T14 **Assistant pane:** provider interface in `mortise serve`, Anthropic provider with the key only on the server (WB-084, Q6), the pane's explanation on the static site, context (WB-081), tools (WB-082), diffs (WB-083), the Lite supported-calls card — *proves:* acceptance criterion 8 as a recorded eval; a test that the page never sends or receives a key; depends on T07 (tests as a tool) and T13.
 - [ ] T15 **Budgets in CI:** WB-090's timings, reported as Tenon TOOL-045c — *proves:* the report on each PR; depends on T10.

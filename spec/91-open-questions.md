@@ -2,7 +2,7 @@
 
 Each entry: the question, why it matters, options, and the spec text it blocks. Answered questions move to the spec, an ADR or a feature plan, and are marked here with the answer.
 
-**Q1 Where the UI code comes from.** Tenon's `viewer/index.html` is one 4,000-line file with its own WebGL renderer, layouts and panels (TOOL-044..047, TOOL-053). Options: (a) copy it and replace the Tenon-specific parts (scene format, diagnostics, operations, Requirements panel); (b) extract the language-neutral parts (renderer, layouts, workspace, panels) into a package both projects use; (c) start again. Proposal: (a) now, (b) if Tenon keeps changing. Blocks feature 001 T03.
+**Q1 Where the UI code comes from.** *Answered 2026-11-29: copy Tenon's `viewer/index.html` and replace the Tenon-specific parts (scene format, diagnostics, operations, Requirements panel).* A shared package can come later if both keep changing. See plan.md.
 
 **Q2 Which devices are "capable" of Full** (WB-004). `navigator.deviceMemory` is only in Chromium browsers and rounds down. Options: memory ≥ 4 GB; a timed trial load; always ask. Blocks WB-004's final wording.
 
@@ -12,6 +12,6 @@ Each entry: the question, why it matters, options, and the spec text it blocks. 
 
 **Q5 Preview STL from Lite.** WB-070 keeps all exports in Full and Native. Should Lite allow an STL of its mesh, marked "preview", for a quick test print? It is mesh-accurate to 0.02 mm, but would be printed without exact checks. Proposal: no for v1.
 
-**Q6 The assistant in Lite without a server** (WB-084). A key typed into a static page and sent from the browser needs the provider's browser-access header (Anthropic's `anthropic-dangerous-direct-browser-access`), and exposes the key to any script on the page. Options: allow it with the warning and WB-096's no-third-party-scripts rule; require Native for the assistant; offer a hosted proxy later. Proposal: allow it with the warning.
+**Q6 The assistant without a server** (WB-084). *Answered 2026-11-29: API keys never go in the browser. The assistant runs only through a server that holds the key (`mortise serve`); the page never asks for or stores a key.*
 
-**Q7 Which Full wheel.** Upstream OCP.wasm (`cadquery-ocp-novtk-OCP.wasm`, 23.7 MB) or the CadQuery-only build (yawkat/ocp-wasm-cadquery, 17.9 MB, lazy bindings, ~6 s load). The second is smaller and faster but a single maintainer's fork. Proposal: the CadQuery-only build, pinned by hash, with upstream as the fallback, after checking that the 25 OCP modules mortise imports (`BRep`, `BRepAlgoAPI`, `BRepExtrema`, `BRepPrimAPI`, `IntCurvesFace`, `GCPnts`, … in `src/mortise/*.py`) are among its 139.
+**Q7 Which Full wheel.** *Answered 2026-11-29: the full upstream OCP.wasm build (`cadquery-ocp-novtk-OCP.wasm`, 23.7 MB for 7.9.3.1), pinned by version and hash.* It binds all of OCP, so every module mortise imports is there; the smaller CadQuery-only fork is not used.
