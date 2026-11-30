@@ -1416,7 +1416,9 @@ function fmtVec(v) {
 }
 function fmtSize(b) { return validBox(b) ? [0, 1, 2].map((k) => fmtLen(b.max[k] - b.min[k], S.displayUnit)).join(' × ') : ''; }
 function fmtDeg(a) { return trimNum(a, 2) + '°'; }
-function opWhere(o) { return (o.file ? o.file + ':' : 'line ') + o.l0; }
+// The file is named only when it isn't the one in the editor (WB-035: `Line 62 · extrude ...`).
+function opElsewhere(o) { return o.file && o.file !== (W.active || W.main); }
+function opWhere(o) { return (opElsewhere(o) ? o.file + ':' : 'line ') + o.l0; }
 function describeOp(o) {
   const r = o.raw, n = (x) => Array.isArray(x) ? x.length : 0;
   switch (o.kind) {
@@ -1448,7 +1450,7 @@ function renderOpCard() {
   if (!ops.length) { if (el.classList.contains('show')) { el.classList.remove('show'); el.textContent = ''; } return; }
   const o = ops[0];
   const inst = ops.reduce((a, x) => a + x.uses.length + (Number(x.raw.uses_dropped) || 0), 0);
-  const where = o.file ? o.file + ':' + o.l0 : 'Line ' + o.l0;
+  const where = opElsewhere(o) ? o.file + ':' + o.l0 : 'Line ' + o.l0;
   const tail = inst === 0 ? 'not part of the model shown' : inst === 1 ? '1 instance' : inst + ' instances' + (inst > MAX_OP_DRAW ? ' (' + MAX_OP_DRAW + ' drawn)' : '');
   const html = esc(where) + ' · <b>' + esc(describeOp(o)) + '</b> · <span class="muted">' + esc(tail) + '</span>';
   if (el.innerHTML !== html) el.innerHTML = html; // no DOM writes while typing (TOOL-045)
@@ -3571,7 +3573,7 @@ function sceneFromBuild(snap, r) {
   const diagnostics = (r.diagnostics || []).map((d) => diagFromLite(d, snap));
   const tris = (r.members || []).reduce((a, m) => a + m.indices.length / 3, 0);
   return { format: 'tenon-scene/0', file: snap.main, ok: !diagnostics.length, units: 'mm', display_unit: 'mm', root: snap.main,
-    diagnostics, params: [], checks: [], nodes, meshes, ops: [], outputs: [], files: r.files_used || [snap.main],
+    diagnostics, params: [], checks: [], nodes, meshes, ops: r.ops || [], outputs: [], files: r.files_used || [snap.main],
     stats: { nodes: nodes.length, triangles: tris, eval_ms: r.ms },
     tier: r.tier || 'lite', exact: !!r.exact, entry: r.entry || null,
     describe: { params: r.params || [], variants: r.variants || [], requirements: r.requirements || [] } };

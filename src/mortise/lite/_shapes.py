@@ -12,6 +12,7 @@ import math
 from typing import Iterable, Sequence
 
 from . import _backend as B
+from . import _ops
 from ._geom import BoundBox, Location, Matrix, Vector, vec
 
 # ---- settings -------------------------------------------------------------------------------
@@ -60,9 +61,13 @@ def new_face(kind: str) -> int:
 class Shape:
     """A solid, or several (a compound), as cadquery.Shape/Solid/Compound for what Lite supports."""
 
-    def __init__(self, handle):
+    _lin: dict = {}         # operations that made it, for the overlays (LK-030, _ops.py); never mutated
+
+    def __init__(self, handle, lin: dict | None = None):
         self._h = handle
         self._topo = None   # faces, edges and vertices, built on first use (_topology.py)
+        if lin:
+            self._lin = lin
 
     # identity
     @property
@@ -79,7 +84,7 @@ class Shape:
         return "Solid" if len(B.components(self._h)) == 1 else "Compound"
 
     def Solids(self) -> list["Shape"]:
-        return [Shape(h) for h in B.components(self._h)]
+        return [Shape(h, self._lin) for h in B.components(self._h)]
 
     def __iter__(self):
         return iter(self.Solids())
@@ -101,7 +106,7 @@ class Shape:
 
     # transforms (return new shapes, as CadQuery's do)
     def transformed_by(self, m: Matrix) -> "Shape":
-        return Shape(B.transform(self._h, m.m))
+        return Shape(B.transform(self._h, m.m), _ops.transform(self._lin, m))
 
     def translate(self, v) -> "Shape":
         return self.transformed_by(Matrix.translation(vec(v)))
@@ -118,6 +123,7 @@ class Shape:
 
     def move(self, loc: Location) -> "Shape":
         self._h = B.transform(self._h, loc.m.m)
+        self._lin = _ops.transform(self._lin, loc.m)
         self._topo = None
         return self
 
@@ -145,13 +151,13 @@ class Shape:
 
     # booleans
     def fuse(self, *others: "Shape", glue: bool = False, tol=None) -> "Shape":
-        return Shape(B.union([self._h, *(o._h for o in others)]))
+        return Shape(B.union([self._h, *(o._h for o in others)]), _ops.merge(self._lin, *(o._lin for o in others)))
 
     def cut(self, *others: "Shape", tol=None) -> "Shape":
-        return Shape(B.difference(self._h, [o._h for o in others]))
+        return Shape(B.difference(self._h, [o._h for o in others]), _ops.merge(self._lin, *(o._lin for o in others)))
 
     def intersect(self, *others: "Shape", tol=None) -> "Shape":
-        return Shape(B.intersection(self._h, [o._h for o in others]))
+        return Shape(B.intersection(self._h, [o._h for o in others]), _ops.merge(self._lin, *(o._lin for o in others)))
 
     def clean(self) -> "Shape":
         return self
@@ -181,7 +187,8 @@ def mirror_normal(mirrorPlane) -> Vector:
 
 def compound(shapes: Iterable[Shape]) -> Shape:
     """Several shapes as one (a union: overlapping solids merge, as a fuse with a compound would)."""
-    return Shape(B.union([s._h for s in shapes]))
+    shapes = list(shapes)
+    return Shape(B.union([s._h for s in shapes]), _ops.merge(*(s._lin for s in shapes)))
 
 
 # ---- building meshes ------------------------------------------------------------------------

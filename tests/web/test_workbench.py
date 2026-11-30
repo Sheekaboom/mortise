@@ -232,3 +232,141 @@ def test_typing_latency(page_at):
     assert p95 <= 150, f"typing p95 {p95:.1f} ms (target 50 ms, CI fails at 150 ms)"
     page.check("#autoBuild")
     print(json.dumps({"typing_p95_ms": round(p95, 1)}))
+
+
+# ---- operation overlays (T06; WB-035, LK-030), ported from Tenon's TOOL-046 tests -------------
+
+PEG = '''import cadquery as cq
+
+
+def peg():
+    s = (cq.Workplane("XY").box(10, 10, 40)
+         .translate((0, 0, 20))
+         .rotate((0, 0, 20), (1, 0, 20), 90))
+    return s
+
+
+def build():
+    a = peg()
+    b = peg().translate((100, 0, 0))
+    unused = cq.Workplane("XY").box(1, 1, 1)
+    return {"a": a, "b": b}
+'''
+
+
+def build_text(page, text):
+    n = loads(page)
+    set_text(page, text)
+    page.click("#btnBuild")
+    built(page, n)
+
+
+def ops(page):
+    return page.evaluate("window.workbench.ops()")
+
+
+def caret(page, line, col):
+    page.evaluate("""([l, c]) => {
+        const ed = document.getElementById('editor'), lines = ed.value.split('\\n');
+        let off = 0; for (let i = 0; i < l - 1; i++) off += lines[i].length + 1;
+        ed.focus(); ed.setSelectionRange(off + c - 1, off + c - 1);
+        ed.dispatchEvent(new Event('select'));
+    }""", [line, col])
+    page.wait_for_timeout(120)
+    return ops(page)
+
+
+def orange(page):
+    """Overlay pixels in the 'after' colour on the 2D overlay canvas."""
+    return page.evaluate("""() => {
+        window.workbench.renderNow();
+        const c = document.getElementById('ov'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i + 3] > 128 && d[i] > 200 && d[i + 1] > 100 && d[i + 1] < 180 && d[i + 2] < 60) n++;
+        return n;
+    }""")
+
+
+def test_operation_overlays_follow_the_cursor(page_at):
+    page = page_at()
+    first_build(page)
+    page.uncheck("#autoBuild")
+    build_text(page, PEG)
+    assert ops(page)["count"] == 8                                       # LK-030: every call that made a solid
+    o = caret(page, 1, 1)
+    assert o["focus"] is None and o["card"] is None                      # on no call: no overlay
+    none = orange(page)
+    o = caret(page, 6, 13)                                               # on `translate`
+    assert o["focus"]["kinds"][0] == "move" and o["focus"]["uses"] == 2, o
+    assert o["card"] == "Line 6 · move by 20mm in +Z · 2 instances", o["card"]
+    assert orange(page) > none + 50                                      # the overlay is drawn
+    o = caret(page, 7, 12)                                               # on `rotate`, in the same chain
+    assert o["focus"]["kinds"][0] == "rotate"
+    assert "rotate 90° about X through (0mm, 0mm, 20mm)" in o["card"], o["card"]
+    o = caret(page, 5, 1)                                                # before any call: the smallest on the line
+    assert o["focus"]["kinds"][0] == "box" and "box 10mm × 10mm × 40mm" in o["card"], o["card"]
+    o = caret(page, 13, 17)                                              # build()'s own translate of b
+    assert o["focus"]["uses"] == 1 and "move by 100mm in +X · 1 instance" in o["card"], o["card"]
+    o = caret(page, 14, 35)
+    assert "not part of the model shown" in o["card"], o["card"]
+
+    caret(page, 7, 12)
+    page.click("#tOps")                                                  # the Ops toggle
+    o = ops(page)
+    assert not o["visible"] and o["card"] is None and not o["show"]
+    page.click("#tOps")
+    assert ops(page)["visible"]
+
+    page.evaluate("() => { const ed = document.getElementById('editor'); ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }")
+    page.keyboard.type(" ")
+    page.wait_for_timeout(80)
+    o = ops(page)
+    assert not o["visible"] and o["card"] is None                        # an edit hides them until the next build
+    page.check("#autoBuild")
+
+
+def test_operations_listed_for_the_selected_part(page_at):
+    page = page_at()
+    first_build(page)
+    page.uncheck("#autoBuild")
+    build_text(page, PEG)
+    page.evaluate("window.workbench.select('b')")
+    rows = page.locator("#selOps button[data-k]").all_text_contents()
+    assert len(rows) == 4 and rows[0].startswith("box") and sum(r.startswith("move") for r in rows) == 2, rows
+    page.click("#selOps button:has-text('rotate')")
+    o = ops(page)
+    assert o["focus"]["source"] == "list" and o["focus"]["kinds"][0] == "rotate" and o["visible"]
+    assert page.evaluate("document.activeElement.tagName") != "TEXTAREA"  # without focusing the editor
+    page.click("#selOps .oprow:has(button:has-text('rotate')) .link")
+    assert page.evaluate("window.workbench.state().spanRange") == [7, 7]  # click-to-locate
+    page.check("#autoBuild")
+
+
+def test_hole_overlay_counts_every_point(page_at):
+    page = page_at()
+    first_build(page)                                                    # the starter bracket
+    text = page.input_value("#editor")
+    line = next(i for i, ln in enumerate(text.splitlines(), 1) if ".cboreHole(" in ln)
+    col = text.splitlines()[line - 1].index("cboreHole") + 2
+    o = caret(page, line, col)
+    assert o["focus"]["kinds"] == ["hole"] * 4 and o["focus"]["uses"] == 4, o
+    assert o["card"].startswith(f"Line {line} · hole ⌀4.5mm") and o["card"].endswith("4 instances"), o["card"]
+
+
+def test_phone_operations_from_the_info_tab(page_at):
+    page = page_at(PHONE)
+    first_build(page)
+    page.click("#tabCode")
+    page.uncheck("#autoBuild") if page.is_visible("#autoBuild") else None
+    build_text(page, PEG)
+    page.evaluate("window.workbench.select('a')")
+    page.click("#tabInfo")
+    page.click("#selOps button:has-text('move')")
+    page.wait_for_timeout(100)
+    o = ops(page)
+    assert o["visible"] and "move" in (o["card"] or "")
+    assert page.evaluate("document.body.dataset.tab") == "view"         # shows it on the 3D tab
+    assert page.evaluate("document.documentElement.scrollWidth") <= 392
+    page.click("#btnMore")
+    assert page.evaluate("!!document.getElementById('tOps').closest('#sheet')")   # Ops is in the menu
+    page.click("#tOps")
+    assert not ops(page)["visible"]
