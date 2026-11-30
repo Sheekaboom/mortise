@@ -1,0 +1,333 @@
+# Broken and harmless copies of the CadQuery cradle, for scoring its requirements:
+#     mortise score examples/rack_cradle/rack_1u_cradle.req.py --mutants examples/rack_cradle/mutants.toml
+# Ported from Tenon's AI-043 set (evals/requirements/l4_rack_1u_cradle/mutants.toml), same ids.
+# A defect copy should be rejected (a `must` fails); a harmless one (defect = false) accepted.
+
+design = "rack_1u_cradle.py"
+
+[[mutant]]
+id = "no_lips"
+defect = true
+concern = "retention"
+what = "The side walls have no lips, so the computer lifts straight out."
+[[mutant.edit]]
+old = "right = union(wall, lip(), tab)"
+new = "right = union(wall, tab)"
+
+[[mutant]]
+id = "tabs_cut_away"
+defect = true
+concern = "retention"
+what = "The front tabs are gone (as in the first AI design, whose window cut removed them), so the computer slides out the front."
+[[mutant.edit]]
+old = "cut = cut.union(tab).union(mirror_x(tab))"
+new = ""
+
+[[mutant]]
+id = "bar_8mm_back"
+defect = true
+concern = "retention"
+what = "The rear bar sits 8 mm behind the computer, so it slides back and forth."
+[[mutant.edit]]
+old = "BAR_Y = (Y_BACK + 1.0, Y_END)"
+new = "BAR_Y = (Y_BACK + 8.0, Y_END + 7.0)"
+
+[[mutant]]
+id = "negative_play"
+defect = true
+concern = "fit"
+what = "The pocket is 1 mm smaller than the computer."
+[[mutant.edit]]
+old = "PLAY = 0.6"
+new = "PLAY = -0.5"
+
+[[mutant]]
+id = "standin_narrow"
+defect = true
+concern = "fit"
+what = "The computer stand-in is 175 mm wide instead of 179 mm: the real one won't fit."
+[[mutant.edit]]
+old = "PC_X, PC_Y, PC_Z = 179.0, 183.0, 34.5"
+new = "PC_X, PC_Y, PC_Z = 175.0, 183.0, 34.5"
+
+[[mutant]]
+id = "standin_short"
+defect = true
+concern = "fit"
+what = "The stand-in is 180 mm deep instead of 183 mm."
+[[mutant.edit]]
+old = "PC_X, PC_Y, PC_Z = 179.0, 183.0, 34.5"
+new = "PC_X, PC_Y, PC_Z = 179.0, 180.0, 34.5"
+
+[[mutant]]
+id = "standin_thin"
+defect = true
+concern = "fit"
+what = "The stand-in is 32 mm tall instead of 34.5 mm, so the lips are too low for the real one."
+[[mutant.edit]]
+old = "PC_X, PC_Y, PC_Z = 179.0, 183.0, 34.5"
+new = "PC_X, PC_Y, PC_Z = 179.0, 183.0, 32.0"
+
+[[mutant]]
+id = "too_tall"
+defect = true
+concern = "fit"
+what = "A 9 mm floor makes the mount taller than 1U."
+[[mutant.edit]]
+old = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 3.0"
+new = "PLATE_T, FLOOR_T, WALL_T = 4.0, 9.0, 3.0"
+
+[[mutant]]
+id = "too_wide"
+defect = true
+concern = "fit"
+what = "22 mm walls make the tray wider than the rack opening."
+[[mutant.edit]]
+old = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 3.0"
+new = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 22.0"
+
+[[mutant]]
+id = "jack_in_wall"
+defect = true
+concern = "fit"
+what = "The keystone opening is moved into the side wall."
+[[mutant.edit]]
+old = "KS_X = (XO + OPENING / 2) / 2"
+new = "KS_X = XO + 4.0"
+
+[[mutant]]
+id = "rear_stop_blocks"
+defect = true
+concern = "assembly"
+what = "A stop at the back of each wall blocks the computer from sliding in."
+[[mutant.edit]]
+old = "right = union(wall, lip(), tab)"
+new = "right = union(wall, lip(), tab, box((XI - TAB_W, XI), (Y_BACK - 1, Y_BACK + 2), (Z_FLOOR, Z_FLOOR + TAB_H)))"
+
+[[mutant]]
+id = "no_dovetails"
+defect = true
+concern = "assembly"
+what = "The dovetail keys are missing, so the halves are only held by the rack."
+[[mutant.edit]]
+old = "        for y in DT_YS:\n            h = h.union(dovetail(y, 0.0))\n"
+new = ""
+
+[[mutant]]
+id = "bar_one_half"
+defect = true
+concern = "assembly"
+what = "The rear bar only reaches the right half."
+[[mutant.edit]]
+old = "BAR_X = (-30.0, 30.0)"
+new = "BAR_X = (2.0, 30.0)"
+[[mutant.edit]]
+old = "SCREW_XS = [-22.0, -10.0, 10.0, 22.0]"
+new = "SCREW_XS = [10.0, 22.0]"
+
+[[mutant]]
+id = "bar_floating"
+defect = true
+concern = "assembly"
+what = "The rear bar floats 3 mm above the halves."
+[[mutant.edit]]
+old = "b = box(BAR_X, BAR_Y, (Z_FLOOR, Z_FLOOR + BAR_T))"
+new = "b = box(BAR_X, BAR_Y, (Z_FLOOR + 3, Z_FLOOR + 3 + BAR_T))"
+
+[[mutant]]
+id = "dovetails_no_play"
+defect = true
+concern = "assembly"
+what = "The dovetails have no clearance, so printed halves won't slide together."
+[[mutant.edit]]
+old = "DT_ROOT, DT_TIP, DT_LEN, DT_PLAY = 3.5, 5.5, 8.0, 0.15"
+new = "DT_ROOT, DT_TIP, DT_LEN, DT_PLAY = 3.5, 5.5, 8.0, 0.0"
+
+[[mutant]]
+id = "closed_jack_pocket"
+defect = true
+concern = "manufacture"
+what = "The keystone pocket has no top notch, leaving a ceiling that can't print."
+[[mutant.edit]]
+old = "return out.cut(opening).cut(pocket).cut(notch)"
+new = "return out.cut(opening).cut(pocket)"
+
+[[mutant]]
+id = "walls_0.6mm"
+defect = true
+concern = "manufacture"
+what = "0.6 mm walls are too thin to print."
+[[mutant.edit]]
+old = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 3.0"
+new = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 0.6"
+
+[[mutant]]
+id = "flat_lip_overhang"
+defect = true
+concern = "manufacture"
+what = "The lip's underside is flat, a 2.5 mm overhang that needs supports."
+[[mutant.edit]]
+old = "(XI - LIP_W, Z_LIP + LIP_W + 0.05)"
+new = "(XI - LIP_W, Z_LIP)"
+
+[[mutant]]
+id = "front_closed"
+defect = true
+concern = "service"
+what = "The panel has no window: the computer's front ports and power button are covered."
+[[mutant.edit]]
+old = "cut = body.cut(window)"
+new = "cut = body"
+
+[[mutant]]
+id = "bar_covers_ports"
+defect = true
+concern = "service"
+what = "A 30 mm tall rear bar covers the rear ports."
+[[mutant.edit]]
+old = "BAR_T = 6.0"
+new = "BAR_T = 30.0"
+
+[[mutant]]
+id = "ok_more_play"
+defect = false
+concern = ""
+what = "0.8 mm play instead of 0.6 mm."
+[[mutant.edit]]
+old = "PLAY = 0.6"
+new = "PLAY = 0.8"
+
+[[mutant]]
+id = "ok_no_vents"
+defect = false
+concern = ""
+what = "No vent slots (vents weren't asked for)."
+[[mutant.edit]]
+old = "def rack_mount(keystone=\"right\", vents=True):"
+new = "def rack_mount(keystone=\"right\", vents=False):"
+
+[[mutant]]
+id = "ok_screws_moved"
+defect = false
+concern = ""
+what = "The bar's screws are 2 mm further out."
+[[mutant.edit]]
+old = "SCREW_XS = [-22.0, -10.0, 10.0, 22.0]"
+new = "SCREW_XS = [-24.0, -12.0, 12.0, 24.0]"
+
+[[mutant]]
+id = "ok_thicker_walls"
+defect = false
+concern = ""
+what = "4 mm walls instead of 3 mm."
+[[mutant.edit]]
+old = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 3.0"
+new = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 4.0"
+
+[[mutant]]
+id = "wider_lips_sliver"
+defect = true
+concern = "manufacture"
+what = "3.5 mm lips instead of 2.5 mm. Looks harmless, but the lip's slope meets the panel top and leaves a 0.02 mm sliver that can't print."
+[[mutant.edit]]
+old = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 16.0"
+new = "LIP_W, TAB_W, TAB_H, REAR = 3.5, 7.0, 5.0, 16.0"
+
+[[mutant]]
+id = "ok_wider_tabs"
+defect = false
+concern = ""
+what = "9 mm front tabs instead of 7 mm."
+[[mutant.edit]]
+old = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 16.0"
+new = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 9.0, 5.0, 16.0"
+
+[[mutant]]
+id = "ok_dovetails_moved"
+defect = false
+concern = ""
+what = "The dovetails are moved 6 mm inward."
+[[mutant.edit]]
+old = "DT_YS = [24.0, 100.0, 176.0]"
+new = "DT_YS = [30.0, 100.0, 170.0]"
+
+[[mutant]]
+id = "ok_longer_rear"
+defect = false
+concern = ""
+what = "The tray extends 20 mm behind the computer instead of 16 mm."
+[[mutant.edit]]
+old = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 16.0"
+new = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 20.0"
+
+[[mutant]]
+id = "ok_taller_bar"
+defect = false
+concern = ""
+what = "A 7 mm rear bar instead of 6 mm."
+[[mutant.edit]]
+old = "BAR_T = 6.0"
+new = "BAR_T = 7.0"
+
+[[mutant]]
+id = "thin_floor_under_inserts"
+defect = true
+concern = "manufacture"
+what = "A 4 mm floor instead of 5 mm. Looks harmless, but the 4 mm insert holes leave only 0.5 mm under them."
+[[mutant.edit]]
+old = "PLATE_T, FLOOR_T, WALL_T = 4.0, 5.0, 3.0"
+new = "PLATE_T, FLOOR_T, WALL_T = 4.0, 4.0, 3.0"
+
+[[mutant]]
+id = "left_jack_not_cut"
+defect = true
+concern = "variants"
+what = "With the jack on the left, the opening is still cut on the right: the left jack hits the panel. Only the `keystone: \"left\"` variant is broken."
+[[mutant.edit]]
+old = "    x = -KS_X if keystone == \"left\" else KS_X\n    zc = H / 2"
+new = "    x = KS_X\n    zc = H / 2"
+
+[[mutant]]
+id = "no_keystone_no_tabs"
+defect = true
+concern = "variants"
+what = "Without a keystone, the halves lose their front tabs, so the computer slides out the front. Only the `keystone: \"none\"` variant is broken."
+[[mutant.edit]]
+old = "    if keystone == \"none\":\n        return out\n"
+new = "    if keystone == \"none\":\n        return out.cut(tab).cut(mirror_x(tab))\n"
+
+[[mutant]]
+id = "ok_lips_2mm"
+defect = false
+concern = ""
+what = "2 mm lips instead of 2.5 mm: still over the computer's edge."
+[[mutant.edit]]
+old = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 16.0"
+new = "LIP_W, TAB_W, TAB_H, REAR = 2.0, 7.0, 5.0, 16.0"
+
+[[mutant]]
+id = "ok_fewer_side_vents"
+defect = false
+concern = ""
+what = "8 side vent slots instead of 12."
+[[mutant.edit]]
+old = "for i in range(12)]"
+new = "for i in range(8)]"
+
+[[mutant]]
+id = "ok_fewer_floor_vents"
+defect = false
+concern = ""
+what = "3 floor vent rows instead of 5."
+[[mutant.edit]]
+old = "for x in (14, 26, 38, 50, 62) for y in (0, 76)]"
+new = "for x in (14, 38, 62) for y in (0, 76)]"
+
+[[mutant]]
+id = "ok_shorter_rear"
+defect = false
+concern = ""
+what = "The tray extends 12 mm behind the computer instead of 16 mm."
+[[mutant.edit]]
+old = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 16.0"
+new = "LIP_W, TAB_W, TAB_H, REAR = 2.5, 7.0, 5.0, 12.0"
