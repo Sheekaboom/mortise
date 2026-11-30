@@ -66,3 +66,5 @@ Version 0.1, early. Not yet done:
 - loads and strength (use `manual(...)`);
 - a print orientation other than as modelled;
 - STEP input for designs from other tools.
+
+Planned: a web workbench (code, live 3D view, requirements and an AI assistant) that runs on a phone with a small CadQuery stand-in and loads full OpenCascade for exact checks and export. See [spec/workbench.md](spec/workbench.md).
