@@ -9,7 +9,8 @@ them resolve against the workspace only.
 
 Each member: name, positions (array of float32, x y z per vertex), indices (uint32, three per
 triangle), faces (uint32, the face index of each triangle, for selection), volume, bbox
-[xmin, ymin, zmin, xmax, ymax, zmax]. Each diagnostic: kind ("error" or "lite-unsupported"), message,
+[xmin, ymin, zmin, xmax, ymax, zmax]. `ops`: the operations the build ran, for the workbench's
+overlays (LK-030, WB-035; format in _ops.py), with `ops_dropped` past the limit. Each diagnostic: kind ("error" or "lite-unsupported"), message,
 file and line in the workspace (when known), and for lite-unsupported the call (WB-013).
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ import types
 from array import array
 from pathlib import Path
 
-from . import Shape, Workplane, activate
+from . import Shape, Workplane, _ops, activate
 from ._unsupported import LiteUnsupported
 
 _ROOT = Path("/workspace") if sys.platform == "emscripten" else Path(tempfile.gettempdir()) / "mortise-lite-workspace"
@@ -255,14 +256,15 @@ def build(files: dict[str, str], main: str, entry: str | None = "build", params:
     info = describe(files, main)
     if entry is None:
         entry = info["entry"] or "build"
-    out: dict = {"tier": "lite", "exact": False, "members": [], "diagnostics": [], "entry": entry, "files_used": [main],
+    out: dict = {"tier": "lite", "exact": False, "members": [], "diagnostics": [], "ops": [], "ops_dropped": 0,
+                 "entry": entry, "files_used": [main],
                  "params": info["params"], "variants": info["variants"], "requirements": info["requirements"]}
     root = _ROOT
     try:
         root = _write_workspace(files)
         _forget_workspace_modules(root)
         sys.path.insert(0, str(root))
-        with activate():
+        with activate(), _ops.recording(root) as rec:
             path = root / main
             name = Path(main).with_suffix("").as_posix().replace("/", ".")
             mod = types.ModuleType(name)
@@ -273,8 +275,11 @@ def build(files: dict[str, str], main: str, entry: str | None = "build", params:
             if not callable(fn):
                 raise NameError(f"{main} has no function `{entry}(**params)` to build")
             result = fn(**dict(params or {}))
-            for member_name, shape in _members(result):
+            members = _members(result)
+            for member_name, shape in members:
                 out["members"].append(_mesh_member(member_name, shape))
+            rec.uses(members)
+            out["ops"], out["ops_dropped"] = rec.ops, rec.dropped
             out["files_used"] = _files_used(root, main)
     except BaseException as e:  # noqa: BLE001 - every failure becomes a diagnostic
         if isinstance(e, (KeyboardInterrupt, SystemExit)):
