@@ -187,3 +187,62 @@ def test_rack_example_passes_and_its_requirements_catch_defects():
     assert _run_example(rack_units=6, gear_width=9 * inch)["R1"] == "fail"
     assert _run_example(rack_units=20)["R9"] == "fail"
     assert _run_example(rack_units=6, play=0.5)["R4"] == "fail"
+
+
+# ---------------------------------------------------------------- assembly instructions
+
+def _rack():
+    import importlib.util
+    import sys
+    sys.path.insert(0, str(EXAMPLE))
+    spec = importlib.util.spec_from_file_location("wood_rack_10in_mod", EXAMPLE / "wood_rack_10in.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_instruction_plan_follows_the_design_and_checks_each_step():
+    from mortise.instructions import plan
+    mod = _rack()
+    built = mod.build()
+    items, steps = plan(built, mod.INSTRUCTIONS, cutlist(built))
+    assert [s.title for s in steps][0] == "Build the left side" and len(steps) == 5
+    assert sorted(i.key for s in steps for i in s.items) == sorted(i.key for i in items)
+    assert "gear" not in {i.key for i in items}
+    assert all(not s.problems for s in steps)
+    # butt joints only (an edge meeting an edge isn't one); the rails screw to the posts only
+    assert [len(s.joints) for s in steps] == [4, 4, 4, 4, 2]
+    rails = steps[-1]
+    assert {v[1] for v in rails.slides.values()} == {"from the front"}     # the top crosspiece is in the way
+    bad = dict(mod.INSTRUCTIONS, steps=[("Rails", ["left_rail"]), ("Everything", [k for k in mod.INSTRUCTIONS["steps"][0][1]])])
+    _, steps = plan(built, bad, cutlist(built))
+    assert any("never added" in p for s in steps for p in s.problems)
+
+
+def test_wrong_order_is_reported():
+    from mortise.instructions import plan
+    a = lumber("2x4", 300, label="Bottom").place(bottom=0, x=0, y=0)
+    lid = lumber("2x4", 300, label="Lid").place(bottom=100, x=0, y=0)
+    box = panel("plywood_3/4", x=400, y=200, label="Wall").orient(length="X", width="Z")
+    front = box.place(front=a.box.back, x=0, bottom=0)
+    back = box.place(back=a.box.front, x=0, bottom=0)
+    mid = lumber("2x2", 300, label="Cleat").place(bottom=a.box.top, x=0, y=0)
+    end = lumber("2x4", 200, label="End").orient(length="Z", width="Y")
+    built = {"a": a, "front": front, "back": back, "ends": [end.place(left=150, y=0, bottom=0),
+                                                            end.place(right=-150, y=0, bottom=0)],
+             "lid": lid.place(bottom=a.box.top + 40, x=0, y=0), "mid": mid}
+    _, steps = plan(built, {"steps": [("Base", ["a"]), ("Walls", ["front", "back", "ends"]),
+                                      ("Lid", ["lid"]), ("Cleat", ["mid"])]}, cutlist(built))
+    # the cleat sits under the lid between the walls: it can't get in once the lid is on
+    assert any("can't slide into place" in p for p in steps[3].problems)
+
+
+def test_instructions_cli_writes_pdf_and_html(tmp_path):
+    pdf, html = tmp_path / "rack.pdf", tmp_path / "rack.html"
+    assert main(["instructions", str(EXAMPLE / "wood_rack_10in.py"), "-o", str(pdf)]) == 0
+    assert pdf.read_bytes()[:5] == b"%PDF-" and pdf.read_bytes().count(b"/Type /Page\n") + \
+        pdf.read_bytes().count(b"/Type /Page\r") + pdf.read_bytes().count(b"/Type /Page ") >= 1
+    assert main(["instructions", str(EXAMPLE / "wood_rack_10in.py"), "--auto", "-p", "rack_units=4",
+                 "-o", str(html)]) == 0
+    text = html.read_text()
+    assert text.count("<section>") == 6 and 'alt="Step 1: Add 2 x Front post and 2 x Rear post"' in text

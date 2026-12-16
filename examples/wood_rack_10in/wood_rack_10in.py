@@ -14,6 +14,7 @@ Coordinates: mm, Z up, front is -Y, the floor is z = 0, centred left-right and f
 
     mortise cutlist examples/wood_rack_10in/wood_rack_10in.py            # the cut list
     mortise test examples/wood_rack_10in                                 # the requirements
+    mortise instructions examples/wood_rack_10in/wood_rack_10in.py -o rack.pdf   # how to build it
 """
 import cadquery as cq
 
@@ -27,6 +28,23 @@ EIA_HOLES = (0.25 * inch, 0.875 * inch, 1.5 * inch)   # hole heights within each
 # off each board's factory end before the first cut.
 CUTLIST = {"kerf": 0.125 * inch, "trim": 0.5 * inch, "buy": [Stock("2x4", 8 * ft)],
            "title": "10-inch wood rack frame"}
+
+# What `mortise instructions` uses: the build order, and what isn't built.
+INSTRUCTIONS = {
+    "title": "10-inch wood rack frame",
+    "skip": ["gear", "screws"],
+    "names": {"left_rail": "Rack rail", "right_rail": "Rack rail"},
+    "fastener": "#8 x 2-1/2in wood screw",
+    "per_joint": 2,
+    "steps": [
+        ("Build the left side", ["front_left", "rear_left", "left_low", "left_high"]),
+        ("Build the right side", ["front_right", "rear_right", "right_low", "right_high"]),
+        ("Join the sides at the back", ["back_low", "back_high"]),
+        ("Join the sides at the front", ["front_low", "front_high"]),
+        ("Screw in the rack rails", ["left_rail", "right_rail"],
+         {"fastener": "#10 x 1-1/4in pan-head wood screw", "per_joint": 4, "screw_to": ["front_left", "front_right"]}),
+    ],
+}
 
 
 def rack_rail(length, flange_depth=1.5 * inch, face_width=0.6 * inch, steel_t=3.0, hole_offset=7.9,

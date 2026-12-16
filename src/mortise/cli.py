@@ -15,6 +15,10 @@
         # the cut list for the design's mortise.stock members; the design may set defaults in CUTLIST = {...}
         # exit 0, or 2 when a part can't be cut from the stock bought
 
+    mortise instructions DESIGN.py [-o FILE.pdf|FILE.html] [--build build] [-p NAME=VALUE] [--auto]
+        # step-by-step assembly pages; steps from the design's INSTRUCTIONS = {...} or worked out (--auto)
+        # exit 0, or 2 when a step can't be assembled in that order
+
 Exit codes (test): 0 every `must` passes in every variant; 2 one doesn't (or --locked/--strict says no);
 1 the requirements file itself has an error.
 """
@@ -198,7 +202,15 @@ def main(argv=None) -> int:
     cl.add_argument("--title")
     cl.add_argument("--format", default="md", choices=["md", "csv", "plan-csv", "json", "svg"])
     cl.add_argument("-o", "--output", help="write here instead of printing")
+    ins = sub.add_parser("instructions", help="step-by-step assembly instructions (PDF or HTML)")
+    ins.add_argument("design", help="the design's .py file")
+    ins.add_argument("-o", "--output", help="FILE.pdf or FILE.html (default: DESIGN-instructions.pdf)")
+    ins.add_argument("--build", default=None, help="function returning the members (default: build)")
+    ins.add_argument("-p", "--param", action="append", default=[], metavar="NAME=VALUE")
+    ins.add_argument("--auto", action="store_true", help="work out the steps even if the design lists them")
     a = ap.parse_args(argv)
+    if a.cmd == "instructions":
+        return instructions_cmd(a)
     if a.cmd == "cutlist":
         return cutlist_cmd(a)
     if a.cmd == "score":
@@ -254,6 +266,58 @@ def _load_design(path: Path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     return mod
+
+
+def _build_design(a):
+    """Load the design file and call its build function: (module, built, params) or an exit code."""
+    import ast
+    path = Path(a.design)
+    try:
+        mod = _load_design(path)
+    except Exception as e:  # noqa: BLE001
+        print(f"{path}: the design doesn't load: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    name = a.build or "build"
+    fn = getattr(mod, name, None)
+    if not callable(fn):
+        fns = [k for k, v in vars(mod).items() if callable(v) and getattr(v, "__module__", None) == mod.__name__
+               and not k.startswith("_")]
+        print(f"{path}: no function `{name}`; use --build with one of: {', '.join(fns) or 'none'}", file=sys.stderr)
+        return 1
+    params = {}
+    for p in a.param:
+        k, _, v = p.partition("=")
+        try:
+            params[k] = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            params[k] = v
+    try:
+        return mod, fn(**params), params
+    except Exception as e:  # noqa: BLE001
+        print(f"{path}: {name}() failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+
+def instructions_cmd(a) -> int:
+    from .instructions import make
+    r = _build_design(a)
+    if isinstance(r, int):
+        return r
+    mod, built, params = r
+    cfg = dict(getattr(mod, "INSTRUCTIONS", {}) or {})
+    if a.auto:
+        cfg.pop("steps", None)
+    opts = {k: v for k, v in (getattr(mod, "CUTLIST", {}) or {}).items() if k != "title"}
+    out = a.output or f"{Path(a.design).stem}-instructions.pdf"
+    if not out.endswith((".pdf", ".html")):
+        print("error: -o must end in .pdf or .html", file=sys.stderr)
+        return 1
+    doc = make(built, cfg, cutlist_opts=opts)
+    doc.save(out)
+    print(f"{out}: {len(doc.steps)} steps, {len(doc.pages)} pages")
+    for p in doc.problems:
+        print(f"problem: {p}", file=sys.stderr)
+    return 2 if doc.problems else 0
 
 
 def cutlist_cmd(a) -> int:

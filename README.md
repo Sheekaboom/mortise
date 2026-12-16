@@ -53,6 +53,8 @@ $ mortise cutlist examples/wood_rack_10in/wood_rack_10in.py
 2. 2x4 @ 8ft: C 9in, C 9in, D 5-15/16in, D 5-15/16in; offcut 65in (keep)
 ```
 
+- **Assembly instructions:** `mortise instructions design.py -o build.pdf` draws step-by-step pages from the model, with no AI: new parts in colour with their cut-list letters, a parts box, screws per joint, and arrows for parts that slide in. Each step is checked to be assemblable in that order.
+
 See [docs/stock-card.md](docs/stock-card.md) and [examples/wood_rack_10in](examples/wood_rack_10in).
 
 ## Quick start

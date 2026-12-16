@@ -51,6 +51,18 @@ cl.markdown(); cl.csv(); cl.plan_csv(); cl.json(); cl.svg()
 - `optimize="min_waste"` (default), `"min_count"`, `"min_cost"`, `"none"`. Sheets pack in guillotine shelves; `grain="any"` lets a panel turn.
 - **In requirements:** `cutlist(m, buy=[...]).count("2x4") <= 2`, `cutlist(m).waste <= 0.3`, `cutlist(m).fits()`. `m` is the variant; the cut list reads what `build()` returned.
 
-## 5. Limits
+## 5. Assembly instructions
+
+`mortise instructions design.py -o build.pdf` (or `.html`) draws one page per step: earlier parts pale, new parts in colour with their cut-list letters, a parts box, the screws, and an arrow when a part must slide in sideways. Give the order in the design file; without `steps` (or with `--auto`) parts are added lowest first, in groups of the same part, each once it touches what is built.
+
+```python
+INSTRUCTIONS = {"skip": ["gear"], "names": {"left_rail": "Rack rail"}, "fastener": "#8 x 2-1/2in wood screw",
+                "per_joint": 2, "steps": [("Build the left side", ["front_left", "left_low"]),
+                ("Add the rails", ["left_rail"], {"fastener": "#10 x 1in screw", "screw_to": ["front_left"]})]}
+```
+
+Each new part must slide into place along ±X, ±Y or ±Z past what is built (exact `insertable`); if not, the page and the exit code (2) say so. A joint is a face-to-face contact at least 1 mm across both ways.
+
+## 6. Limits
 
 Sections are nominal geometry: sharp-cornered lumber and tube, uniform channel flanges, simplified T-slot. Lengths listed per stock are typical retail lengths, not your yard's: give `buy=`. Prices are never guessed.

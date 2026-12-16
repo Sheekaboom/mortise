@@ -8,11 +8,13 @@ A 6U (by default) 10-inch rack frame cut from two 8 ft 2x4s, built around a pair
 mortise cutlist examples/wood_rack_10in/wood_rack_10in.py                 # cut list (markdown)
 mortise cutlist examples/wood_rack_10in/wood_rack_10in.py -p rack_units=8 # another size
 mortise test examples/wood_rack_10in                                      # requirements, 4 variants
+mortise instructions examples/wood_rack_10in/wood_rack_10in.py -o rack.pdf  # step-by-step build pages
 ```
 
 - [cutlist.md](cutlist.md): parts, cutting plan, shopping list, totals.
 - [cutlist.csv](cutlist.csv) and [cutting-plan.csv](cutting-plan.csv): the same, for a spreadsheet.
 - [cutting-plan.svg](cutting-plan.svg): every board, with each part where it's cut.
+- [wood_rack_10in-instructions.pdf](wood_rack_10in-instructions.pdf): parts page and 5 build steps.
 
 ## Build notes
 
