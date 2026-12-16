@@ -60,6 +60,8 @@ def occ(x) -> TopoDS_Shape:
         return x.toCompound().wrapped
     if isinstance(x, (list, tuple)):
         return compound([occ(v) for v in x])
+    if hasattr(x, "__occ__"):          # mortise.stock members
+        return x.__occ__()
     raise TypeError(f"expected a CadQuery shape, Workplane or Part, got {type(x).__name__}")
 
 

@@ -10,6 +10,11 @@
 
     mortise score FILE.req.py --mutants mutants.toml   # how good are the requirements? (scoring.py)
 
+    mortise cutlist DESIGN.py [--build build] [-p rack_units=6] [--kerf 1/8in] [--buy 2x4=8ft:4.98]
+        [--optimize min_waste] [--format md|csv|plan-csv|json|svg] [-o FILE]
+        # the cut list for the design's mortise.stock members; the design may set defaults in CUTLIST = {...}
+        # exit 0, or 2 when a part can't be cut from the stock bought
+
 Exit codes (test): 0 every `must` passes in every variant; 2 one doesn't (or --locked/--strict says no);
 1 the requirements file itself has an error.
 """
@@ -179,7 +184,23 @@ def main(argv=None) -> int:
     sc.add_argument("--mutants", required=True)
     sc.add_argument("--jobs", type=int, default=2)
     sc.add_argument("--json", action="store_true")
+    cl = sub.add_parser("cutlist", help="cut list for a design built from mortise.stock members")
+    cl.add_argument("design", help="the design's .py file")
+    cl.add_argument("--build", default=None, help="function returning the members (default: build)")
+    cl.add_argument("-p", "--param", action="append", default=[], metavar="NAME=VALUE")
+    cl.add_argument("--kerf", help="blade width, e.g. 1/8in or 3mm (default 1/8in)")
+    cl.add_argument("--buy", action="append", default=[], metavar="ID=LEN[,LEN][:PRICE]",
+                    help="stock to buy, e.g. 2x4=8ft:4.98 or plywood_3/4=96inx48in:52 (repeatable)")
+    cl.add_argument("--optimize", choices=["min_waste", "min_count", "min_cost", "none"])
+    cl.add_argument("--min-offcut")
+    cl.add_argument("--trim", help="squaring cut off each length before the first part")
+    cl.add_argument("--units", choices=["in", "mm"])
+    cl.add_argument("--title")
+    cl.add_argument("--format", default="md", choices=["md", "csv", "plan-csv", "json", "svg"])
+    cl.add_argument("-o", "--output", help="write here instead of printing")
     a = ap.parse_args(argv)
+    if a.cmd == "cutlist":
+        return cutlist_cmd(a)
     if a.cmd == "score":
         from . import scoring
         res = scoring.score(Path(a.req), Path(a.mutants), a.jobs,
@@ -204,6 +225,97 @@ def main(argv=None) -> int:
     else:
         print("\n\n".join(human(d) for d in docs))
     return code
+
+
+def _parse_buy(spec: str) -> list:
+    from .stock import Stock, length
+    if "=" not in spec:
+        raise ValueError(f"--buy {spec!r}: use ID=LENGTH[,LENGTH][:PRICE], e.g. 2x4=8ft:4.98")
+    id_, rest = spec.split("=", 1)
+    price = None
+    if ":" in rest:
+        rest, pr = rest.rsplit(":", 1)
+        price = float(pr)
+    out = []
+    for item in rest.split(","):
+        if "x" in item.lower() and not item.lower().endswith("x"):
+            x, y = item.lower().split("x", 1)
+            out.append(Stock(id_, x=length(x), y=length(y), price=price))
+        else:
+            out.append(Stock(id_, length(item), price=price))
+    return out
+
+
+def _load_design(path: Path):
+    import importlib.util
+    path = path.resolve()
+    sys.path.insert(0, str(path.parent))
+    spec = importlib.util.spec_from_file_location(path.stem.replace(".", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod
+
+
+def cutlist_cmd(a) -> int:
+    import ast
+    from .stock import cutlist, length
+    path = Path(a.design)
+    try:
+        mod = _load_design(path)
+    except Exception as e:  # noqa: BLE001
+        print(f"{path}: the design doesn't load: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    name = a.build or "build"
+    fn = getattr(mod, name, None)
+    if not callable(fn):
+        fns = [k for k, v in vars(mod).items() if callable(v) and getattr(v, "__module__", None) == mod.__name__
+               and not k.startswith("_")]
+        print(f"{path}: no function `{name}`; use --build with one of: {', '.join(fns) or 'none'}", file=sys.stderr)
+        return 1
+    params = {}
+    for p in a.param:
+        k, _, v = p.partition("=")
+        try:
+            params[k] = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            params[k] = v
+    opts = dict(getattr(mod, "CUTLIST", {}) or {})
+    try:
+        if a.kerf:
+            opts["kerf"] = length(a.kerf)
+        if a.buy:
+            opts["buy"] = [s for b in a.buy for s in _parse_buy(b)]
+        if a.optimize:
+            opts["optimize"] = a.optimize
+        if a.min_offcut:
+            opts["min_offcut"] = length(a.min_offcut)
+        if a.trim:
+            opts["trim"] = length(a.trim)
+        if a.units:
+            opts["units"] = a.units
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    opts.setdefault("title", a.title or (path.stem + (" (" + ", ".join(f"{k}={v!r}" for k, v in params.items()) + ")"
+                                                      if params else "")))
+    if a.title:
+        opts["title"] = a.title
+    try:
+        built = fn(**params)
+    except Exception as e:  # noqa: BLE001
+        print(f"{path}: {name}() failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    cl = cutlist(built, **opts)
+    text = {"md": cl.markdown, "csv": cl.csv, "plan-csv": cl.plan_csv, "json": cl.json, "svg": cl.svg}[a.format]()
+    if a.output:
+        Path(a.output).write_text(text, encoding="utf-8")
+    else:
+        print(text, end="")
+    for p in cl.problems:
+        print(f"problem: {p}", file=sys.stderr)
+    if not cl.pieces:
+        print(f"{path}: {name}() returned no mortise.stock members (lumber/stock/panel)", file=sys.stderr)
+    return 2 if cl.problems else 0
 
 
 if __name__ == "__main__":

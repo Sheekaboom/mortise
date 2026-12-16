@@ -1,0 +1,5 @@
+part,name,qty,stock,nominal,section,length,length_mm,width,width_mm,grain,operations,members
+A,Front post / Rear post,4,2x4,2x4,1-1/2 x 3-1/2in,13-5/8in,346.07,,,,,front_left front_right rear_left rear_right
+B,Front crosspiece,2,2x4,2x4,1-1/2 x 3-1/2in,9-15/16in (+0.1mm),252.3,,,,,front_low front_high
+C,Side stretcher,4,2x4,2x4,1-1/2 x 3-1/2in,9in,228.6,,,,,left_low left_high right_low right_high
+D,Back crosspiece,2,2x4,2x4,1-1/2 x 3-1/2in,5-15/16in (+0.1mm),150.7,,,,,back_low back_high

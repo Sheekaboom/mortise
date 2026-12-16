@@ -36,6 +36,25 @@ It grew out of [Tenon](https://github.com/Sheekaboom/ahdl), a CAD language desig
   - Approval locks each requirement's exact wording and code. Any change shows until a person re-approves it.
 - **Scoring:** `mortise score` runs the requirements against broken and harmless copies of the design. It reports how many defects they catch and how many good designs they wrongly reject.
 
+## Stock and cut lists
+
+`mortise.stock` builds designs from things you can buy and prints what to cut from them:
+
+- **Catalogs** with actual sizes and sources: US and EU lumber, plywood, MDF, OSB and Baltic birch, steel tube, pipe, angle, channel, flat and round bar (ASTM and EN sizes), aluminium tube, angle, flat bar and T-slot.
+- **Members** you place by their world bounds (`lumber("2x4", 600).orient(length="Z").place(bottom=0, left=…)`), with shop operations that are both geometry and cut-list entries: miter, bevel, notch, dado, rabbet, drill, rip.
+- **Cut lists:** `mortise cutlist design.py` gives the parts table, a cutting plan per board or sheet (kerf, end trim, offcuts), a shopping list and totals, as markdown, CSV, JSON or an SVG diagram. In requirements, `cutlist(m).count("2x4") <= 2`.
+
+```
+$ mortise cutlist examples/wood_rack_10in/wood_rack_10in.py
+| A | Front post / Rear post | 4 | 2x4 | 13-5/8in      | square ends |
+| B | Front crosspiece        | 2 | 2x4 | 9-15/16in (+0.1mm) | square ends |
+…
+1. 2x4 @ 8ft: A 13-5/8in, A 13-5/8in, A 13-5/8in, A 13-5/8in, B 9-15/16in, B 9-15/16in, C 9in, C 9in; offcut 2in (scrap)
+2. 2x4 @ 8ft: C 9in, C 9in, D 5-15/16in, D 5-15/16in; offcut 65in (keep)
+```
+
+See [docs/stock-card.md](docs/stock-card.md) and [examples/wood_rack_10in](examples/wood_rack_10in).
+
 ## Quick start
 
 ```sh
