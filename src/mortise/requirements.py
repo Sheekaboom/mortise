@@ -68,9 +68,10 @@ class Subject:
 class Variant:
     """One configuration of the design: `m.<member>` for its members, `m.params` for its parameters."""
 
-    def __init__(self, params: dict, members: dict):
+    def __init__(self, params: dict, members: dict, raw: dict | None = None):
         self.params = dict(params)
         self._members = members
+        self.raw = raw if raw is not None else {}   # what build() returned, e.g. for stock.cutlist(m)
 
     def __getattr__(self, name: str):
         members = self.__dict__.get("_members", {})
@@ -268,7 +269,7 @@ def run(rf: RequirementFile, only: set[str] | None = None, tags: set[str] | None
             if not isinstance(built, dict):
                 raise TypeError(f"the design must return a dict of members, not {type(built).__name__}")
             members = {k: _as_member(k, v) for k, v in built.items()}
-            variants.append(Variant(params, members))
+            variants.append(Variant(params, members, built))
         except Exception as e:  # noqa: BLE001 - report any design failure
             errors.append(f"variant {i + 1} ({params}): the design doesn't build: {_error_line(rf.path, e)}")
             variants.append(Variant(params, {}))

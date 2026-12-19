@@ -22,8 +22,10 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Unit tests and Lite kernel parity with CadQuery (LK-040)
         run: python -m pytest -q -rs
-      - name: The example's requirements pass
-        run: mortise test examples/rack_cradle
+      - name: The examples' requirements pass
+        run: |
+          mortise test examples/rack_cradle
+          mortise test examples/wood_rack_10in
 
   example-parity:
     # LK-041: the rack cradle and every mutant, built with CadQuery and with Lite (a few minutes)

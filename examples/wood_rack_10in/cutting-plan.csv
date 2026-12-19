@@ -1,0 +1,15 @@
+board,stock,stock_length,cut,part,name,length,length_mm,member
+1,2x4,8ft,1,A,Front post,13-5/8in,346.07,front_left
+1,2x4,8ft,2,A,Front post,13-5/8in,346.07,front_right
+1,2x4,8ft,3,A,Rear post,13-5/8in,346.07,rear_left
+1,2x4,8ft,4,A,Rear post,13-5/8in,346.07,rear_right
+1,2x4,8ft,5,B,Front crosspiece,9-15/16in (+0.1mm),252.3,front_high
+1,2x4,8ft,6,B,Front crosspiece,9-15/16in (+0.1mm),252.3,front_low
+1,2x4,8ft,7,C,Side stretcher,9in,228.6,left_high
+1,2x4,8ft,8,C,Side stretcher,9in,228.6,left_low
+1,2x4,8ft,offcut,,,2in (-0.2mm),51.03,
+2,2x4,8ft,1,C,Side stretcher,9in,228.6,right_high
+2,2x4,8ft,2,C,Side stretcher,9in,228.6,right_low
+2,2x4,8ft,3,D,Back crosspiece,5-15/16in (+0.1mm),150.7,back_high
+2,2x4,8ft,4,D,Back crosspiece,5-15/16in (+0.1mm),150.7,back_low
+2,2x4,8ft,offcut,,,65in (-0.2mm),1651.23,
